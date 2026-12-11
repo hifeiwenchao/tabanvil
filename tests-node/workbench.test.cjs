@@ -18,6 +18,26 @@ test('初次初始化、重启登录、会话撤销和密钥复用', async t=>{
   const password='only-for-tests-password';
   await first.init(password,tmp,defaults);
   const key=first.key();
+  if (process.platform === 'win32') {
+    const check = `
+$ErrorActionPreference = 'Stop'
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+foreach ($path in @($env:TABANVIL_TEST_CONFIG, $env:TABANVIL_TEST_DATA)) {
+  $acl = Get-Acl -LiteralPath $path
+  if (-not $acl.AreAccessRulesProtected) { throw 'Directory still inherits access from its parent' }
+}
+foreach ($path in @($env:TABANVIL_TEST_KEY, $env:TABANVIL_TEST_DB)) {
+  $acl = Get-Acl -LiteralPath $path
+  $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+  if ($rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid -or -not $rules[0].IsInherited) {
+    throw 'Private file did not inherit the owner-only DACL'
+  }
+}`;
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(check, 'utf16le').toString('base64')], {
+      env: { ...process.env, TABANVIL_TEST_CONFIG: dirs.config, TABANVIL_TEST_DATA: dirs.data,
+        TABANVIL_TEST_KEY: path.join(dirs.config, 'connections.key'), TABANVIL_TEST_DB: path.join(dirs.data, 'workbench.sqlite') },
+    });
+  }
   await assert.rejects(first.init(password,tmp,defaults),/已初始化/);
   const token=await first.login(password);
   assert.equal(first.valid(token),true);

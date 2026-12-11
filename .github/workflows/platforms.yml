@@ -39,7 +39,17 @@ jobs:
         run: docker exec "$REDIS_ID" redis-cli CONFIG SET requirepass tabanvil-fixture-pass
         env:
           REDIS_ID: ${{ job.services.redis.id }}
-      - run: node --test tests-node/connections.test.cjs
+      - name: Run native unit tests
+        shell: pwsh
+        run: |
+          $lines = node --test --test-reporter=spec tests-node/*.test.cjs 2>&1
+          $result = $LASTEXITCODE
+          $lines | Write-Output
+          if ($result -ne 0) {
+            $detail = (($lines | Select-Object -Last 45) -join " | ").Replace('%','%25')
+            Write-Output "::error::$detail"
+            exit $result
+          }
         env:
           TABANVIL_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
           TABANVIL_TEST_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}

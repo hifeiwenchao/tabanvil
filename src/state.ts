@@ -26,12 +26,11 @@ function privateDirectory(path: string) {
 $ErrorActionPreference = 'Stop'
 $p = $env:TABANVIL_PRIVATE_PATH
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$acl = Get-Acl -LiteralPath $p
+$acl = [System.Security.AccessControl.DirectorySecurity]::new()
 $acl.SetAccessRuleProtection($true, $false)
-foreach ($rule in @($acl.Access)) { $acl.RemoveAccessRuleSpecific($rule) }
-$rule = New-Object Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
+$rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
 $acl.AddAccessRule($rule)
-Set-Acl -LiteralPath $p -AclObject $acl`;
+[System.IO.Directory]::SetAccessControl($p, $acl)`;
     execFileSync("powershell.exe", ["-NoProfile","-NonInteractive","-EncodedCommand",Buffer.from(ps,"utf16le").toString("base64")],
       {env: {...process.env, TABANVIL_PRIVATE_PATH:path}, windowsHide:true, timeout:15000});
   } else if ((statSync(path).mode & 0o077) !== 0) {
