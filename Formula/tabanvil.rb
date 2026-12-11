@@ -1,8 +1,8 @@
 class Tabanvil < Formula
   desc "Self-hosted browser IDE with Git, MySQL and Redis workspaces"
   homepage "https://github.com/hifeiwenchao/tabanvil"
-  url "https://github.com/hifeiwenchao/tabanvil.git", revision: "34706d2155f7cf01c5f177058b2447004e9109e3"
-  version "0.0.0-dev.20261211.1"
+  url "https://github.com/hifeiwenchao/tabanvil.git", revision: "16fff96744067954a773109f61ae80f54f35f3ea"
+  version "0.0.0-dev.20261211.2"
   license "MIT"
   head "https://github.com/hifeiwenchao/tabanvil.git", branch: "main"
 
@@ -10,6 +10,7 @@ class Tabanvil < Formula
   depends_on :macos
 
   def install
+    ENV["TABANVIL_BUILD_COMMIT"] = Utils.safe_popen_read("git", "-C", cached_download.to_s, "rev-parse", "HEAD").strip
     ENV.prepend_path "PATH", Formula["node@24"].opt_bin
     system "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"
     system "npm", "run", "package"
