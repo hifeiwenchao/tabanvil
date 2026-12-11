@@ -30,6 +30,7 @@ class Store:
                 CREATE TABLE IF NOT EXISTS admin (
                     id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS workspaces (path TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS workspace_visits (path TEXT PRIMARY KEY, opened_ns INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL);
             """)
 
@@ -66,6 +67,14 @@ class Store:
         if not resolved.is_dir():
             raise ValueError(f"工作目录不存在：{resolved}")
         return str(resolved)
+
+    def record_workspace_visit(self, path):
+        with self.db() as db:
+            db.execute("""
+                INSERT INTO workspace_visits (path, opened_ns)
+                SELECT path, ? FROM workspaces WHERE path=?
+                ON CONFLICT(path) DO UPDATE SET opened_ns=MAX(opened_ns, excluded.opened_ns)
+            """, (time.time_ns(), path))
 
     def seal(self, value):
         return Fernet(self.key_path.read_bytes()).encrypt(value.encode()).decode()

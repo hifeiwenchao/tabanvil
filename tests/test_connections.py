@@ -56,3 +56,34 @@ def test_draft_test_reuses_password_without_saving(setup, monkeypatch):
     assert client.post(BASE + "/test", json={**edit, "name": "Unsaved", "id": record["id"]}).status_code == 200
     assert seen[0]["password"] == DRAFT["password"]
     assert client.get(BASE).json()[0]["name"] == "Local"
+
+
+def test_mysql_environment_survives_legacy_edits_and_restart(setup):
+    client, store = setup
+    draft = {**DRAFT, "environment": "production"}
+    saved = client.post(BASE, json=draft).json()
+    assert saved["environment"] == "production"
+    url = f"{BASE}/{saved['id']}"
+    assert client.put(url, json=DRAFT).json()["environment"] == "production"
+    assert client.put(url, json={**DRAFT, "environment": "development"}).json()["environment"] == "development"
+    assert client.put(url, json={**DRAFT, "environment": "other"}).status_code == 422
+    init_connections(store)
+    assert client.get(BASE).json()[0]["environment"] == "development"
+
+
+def test_legacy_connections_upgrade_without_guessing_environment(tmp_path):
+    store = Store(tmp_path / "config", tmp_path / "data")
+    with store.db() as db:
+        db.execute("""CREATE TABLE connections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL,
+            host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT NOT NULL,
+            database_name TEXT NOT NULL, tls INTEGER NOT NULL, password TEXT NOT NULL
+        )""")
+        db.execute("""INSERT INTO connections VALUES
+            (25,'mysql','prod', 'prod.example',3306,'reader','books',1,'ciphertext')""")
+    init_connections(store)
+    init_connections(store)
+    with store.db() as db:
+        row = db.execute("SELECT * FROM connections WHERE id=25").fetchone()
+        assert row["environment"] == "unspecified"
+        assert row["password"] == "ciphertext"

@@ -7,7 +7,7 @@ from urllib.parse import urlencode, urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from .connections import init_connections, router
 from .ide import close_ide, install_ide, revoke_ide_session
 from .store import SESSION_SECONDS, Store
+from .workspaces import workspace_cards
 
 STATIC = Path(__file__).with_name("static")
 COOKIE = "tabanvil_session"
@@ -56,8 +57,20 @@ def create_app(store: Store, origin: str):
         path = request.url.path
         public = path in {"/", "/api/login"} or path.startswith("/static/")
         if not public and not store.session_valid(request.cookies.get(COOKIE)):
+            mode = request.headers.get("sec-fetch-mode")
+            navigation = mode == "navigate" or (mode is None and "text/html" in request.headers.get("accept", ""))
+            if request.method == "GET" and (path == "/ide" or path.startswith("/ide/")) and navigation:
+                original = request.scope["raw_path"].decode("ascii")
+                if request.url.query:
+                    original += "?" + request.url.query
+                return RedirectResponse("/?" + urlencode({"return_to": original}), status_code=303,
+                                        headers={"Cache-Control": "no-store"})
             return JSONResponse({"detail": "请先登录工作台"}, status_code=401)
         response = await call_next(request)
+        if path == "/ide/" and request.method == "GET" and 200 <= response.status_code < 400:
+            folder = request.query_params.get("folder")
+            if folder:
+                await run_in_threadpool(store.record_workspace_visit, folder)
         if not path.startswith("/ide/"):
             response.headers.update({
                 "Cache-Control": "no-store",
@@ -103,10 +116,7 @@ def create_app(store: Store, origin: str):
 
     @app.get("/api/workspaces")
     def workspaces():
-        with store.db() as db:
-            paths = [row[0] for row in db.execute("SELECT path FROM workspaces ORDER BY path")]
-        return [{"path": path, "name": Path(path).name or path,
-                 "url": "/ide/?" + urlencode({"folder": path})} for path in paths]
+        return workspace_cards(store)
 
     app.include_router(router)
     install_ide(app)

@@ -20,6 +20,7 @@ class ConnectionDraft(BaseModel):
     port: int = Field(ge=1, le=65535)
     username: str = Field(default="", max_length=256)
     database: str = Field(default="", max_length=256)
+    environment: Literal["unspecified", "development", "test", "staging", "production"] = "unspecified"
     tls: bool = False
     password: SecretStr | None = None
 
@@ -49,11 +50,14 @@ class QueryBody(BaseModel):
 
 def init_connections(store):
     with store.db() as db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("""CREATE TABLE IF NOT EXISTS connections (
             id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL,
             host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT NOT NULL,
             database_name TEXT NOT NULL, tls INTEGER NOT NULL, password TEXT NOT NULL
         )""")
+        if "environment" not in {row["name"] for row in db.execute("PRAGMA table_info(connections)")}:
+            db.execute("ALTER TABLE connections ADD COLUMN environment TEXT NOT NULL DEFAULT 'unspecified'")
 
 
 def load_row(db, connection_id):
@@ -68,6 +72,7 @@ def public(row):
         "id": row["id"], "name": row["name"], "kind": row["kind"],
         "host": row["host"], "port": row["port"], "username": row["username"],
         "database": row["database_name"], "tls": bool(row["tls"]),
+        "environment": row["environment"],
         "has_password": bool(row["password"]),
     }
 
@@ -100,8 +105,8 @@ def create_connection(draft: ConnectionDraft, request: Request):
     values = {**draft.settings(), "password": sealed_password(store, draft) or ""}
     with store.db() as db:
         record = db.execute("""INSERT INTO connections
-            (name,kind,host,port,username,database_name,tls,password)
-            VALUES (:name,:kind,:host,:port,:username,:database,:tls,:password)""", values)
+            (name,kind,host,port,username,database_name,tls,password,environment)
+            VALUES (:name,:kind,:host,:port,:username,:database,:tls,:password,:environment)""", values)
         return public(load_row(db, record.lastrowid))
 
 
@@ -109,10 +114,13 @@ def create_connection(draft: ConnectionDraft, request: Request):
 def update_connection(connection_id: int, draft: ConnectionDraft, request: Request):
     store = request.app.state.store
     values = {**draft.settings(), "id": connection_id, "password": sealed_password(store, draft)}
+    if "environment" not in draft.model_fields_set:
+        values["environment"] = None
     with store.db() as db:
         db.execute("""UPDATE connections SET name=:name, kind=:kind, host=:host,
             port=:port, username=:username, database_name=:database, tls=:tls,
-            password=COALESCE(:password,password) WHERE id=:id""", values)
+            password=COALESCE(:password,password), environment=COALESCE(:environment,environment)
+            WHERE id=:id""", values)
         return public(load_row(db, connection_id))
 
 

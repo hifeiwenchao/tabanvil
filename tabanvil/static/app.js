@@ -110,6 +110,15 @@ async function load() {
     if (current !== generation) return;
     authenticated = true;
     logout.hidden = false;
+    const returnPath = new URLSearchParams(location.search).get("return_to");
+    if (returnPath && returnPath.startsWith("/ide")) {
+      const target = new URL(returnPath, location.origin);
+      if (target.origin === location.origin && (target.pathname === "/ide" || target.pathname.startsWith("/ide/"))) {
+        if (!target.hash) target.hash = location.hash;
+        location.replace(target.href);
+        return;
+      }
+    }
     const match = location.hash.match(/^#\/connections\/(\d+)$/);
     const connection = match && connections.find(c => c.id === Number(match[1]));
     if (connection) connectionView(connection);
@@ -120,12 +129,29 @@ async function load() {
     app.replaceChildren(el("p", "feedback error", err.message), button("重试", load));
   }
 }
+const mysqlEnvironments = {unspecified:"未标记环境", development:"开发环境", test:"测试环境", staging:"预发布环境", production:"生产环境"};
+function connectionDescription(c) {
+  const kind = c.kind === "mysql" ? "MySQL · " + mysqlEnvironments[c.environment || "unspecified"] : "Redis";
+  return kind + " · " + c.host + ":" + c.port;
+}
 function dashboard(spaces, connections) {
   const spacesList = el("div", "tiles");
   for (const space of spaces) {
     const tile = link("", space.url, "panel workspace");
-    tile.append(el("span", "file-icon", "</>"), group("div", "", el("p", "item-name", space.name),
-      el("p", "sub", space.path)), el("span", "arrow", "↗"));
+    const details = group("div", "", el("p", "item-name", space.name), el("p", "sub", space.path));
+    if (space.git) {
+      const changes = space.git.changed_files ? `${space.git.changed_files} 个文件待提交` : "工作区干净";
+      details.append(el("p", "sub", `${space.git.branch} · ${changes}`));
+    } else {
+      details.append(el("p", "sub", "Git 状态不可用"));
+    }
+    if (space.last_opened_at) {
+      const lastOpened = new Date(space.last_opened_at).toLocaleString("zh-CN", {
+        dateStyle: "short", timeStyle: "short",
+      });
+      details.append(el("p", "sub", "上次打开 " + lastOpened));
+    }
+    tile.append(el("span", "file-icon", "</>"), details, el("span", "arrow", "↗"));
     spacesList.append(tile);
   }
   if (!spaces.length) spacesList.append(el("p", "empty panel", "尚未登记工作空间。请在开发机上添加项目目录。"));
@@ -133,7 +159,7 @@ function dashboard(spaces, connections) {
   for (const c of connections) {
     const kind = c.kind === "mysql" ? "MySQL" : "Redis";
     rows.append(group("div", "record", el("span", "kind-icon " + c.kind, kind === "MySQL" ? "SQL" : "R"),
-      group("div", "record-name", el("p", "item-name", c.name), el("p", "sub", kind + " · " + c.host + ":" + c.port)),
+      group("div", "record-name", el("p", "item-name", c.name), el("p", "sub", connectionDescription(c))),
       group("div", "actions", button("编辑", () => editConnection(c), "link-btn"),
         link("打开 →", "#/connections/" + c.id, "button"))));
   }
@@ -149,6 +175,8 @@ function editConnection(c) {
   const form = modal.querySelector("form");
   const f = form.elements;
   const status = form.querySelector(".feedback");
+  for (const [value, label] of Object.entries(mysqlEnvironments)) f.environment.add(new Option(label, value));
+  f.environment.value = c?.environment || "unspecified";
   form.querySelector("h2").textContent = c ? "编辑连接" : "新建连接";
   if (c) {
     for (const key of ["kind", "name", "host", "port", "username", "database"]) f.namedItem(key).value = c[key];
@@ -168,6 +196,7 @@ function editConnection(c) {
   }
   function setKind(reset) {
     const redis = f.kind.value === "redis";
+    f.environment.parentElement.hidden = redis;
     form.querySelector(".database-label").textContent = redis ? "逻辑库编号" : "默认数据库";
     f.database.type = redis ? "number" : "text";
     f.database.min = "0";
@@ -183,6 +212,7 @@ function editConnection(c) {
   function values() {
     const cfg = {kind:f.kind.value, name:f.namedItem("name").value.trim(), host:f.host.value.trim(),
       port:Number(f.port.value), username:f.username.value, database:f.database.value, tls:f.tls.checked};
+    cfg.environment = f.kind.value === "mysql" ? f.environment.value : "unspecified";
     if (!c || f.clear.checked || f.password.value) cfg.password = f.clear.checked ? "" : f.password.value;
     return cfg;
   }
@@ -211,11 +241,10 @@ function connectionView(c) {
     await api(base + "/" + c.id + "/test", "POST");
     return "连接成功";
   })), button("编辑连接", () => editConnection(c)));
-  const kind = c.kind === "mysql" ? "MySQL" : "Redis";
   const panes = el("div", "console");
   app.replaceChildren(link("← 返回工作台", "#/", "crumb"),
     group("div", "page-head", group("div", "row", el("h1", "item-name", c.name), controls),
-      el("p", "sub", kind + " · " + c.host + ":" + c.port), status), panes);
+      el("p", "sub", connectionDescription(c)), status), panes);
   if (c.kind === "mysql") mysqlView(c, panes);
   else redisView(c, panes);
 }
@@ -229,8 +258,14 @@ function mysqlView(c, panes) {
   const result = el("div");
   const schemaStatus = feedback();
   const queryStatus = feedback();
+  const target = el("p", c.environment === "production" ? "sql-target production" : "sql-target");
+  function updateTarget() {
+    target.textContent = connectionDescription(c) + " / " + (select.value || "未选择数据库");
+  }
+  updateTarget();
   let schemaVersion = 0;
   async function listTables() {
+    updateTarget();
     const version = ++schemaVersion;
     tables.replaceChildren();
     report(schemaStatus);
@@ -251,9 +286,10 @@ function mysqlView(c, panes) {
     report(schemaStatus, "正在读取数据库…");
     try {
       const data = await api(prefix + "/databases");
+      const previous = select.options.length ? select.value : c.database;
       select.replaceChildren(new Option("未选择数据库", ""));
       for (const name of data.items) select.add(new Option(name, name));
-      select.value = data.items.includes(c.database) ? c.database : "";
+      select.value = data.items.includes(previous) ? previous : "";
       await listTables();
     } catch (err) { report(schemaStatus, err.message, true); }
   }
@@ -279,7 +315,8 @@ function mysqlView(c, panes) {
   }), "primary");
   panes.append(group("section", "panel pane", group("div", "heading", el("h2", "", "库表"),
     button("刷新", databases, "link-btn")), field("数据库", select), schemaStatus, tables),
-    group("section", "panel pane", el("h2", "", "SQL 查询"), field("语句", sql), group("div", "actions", run), queryStatus, result));
+    group("section", "panel pane", el("h2", "", "SQL 查询"), field("语句", sql),
+      group("div", "actions sql-actions", target, run), queryStatus, result));
   databases();
 }
 function redisView(c, panes) {

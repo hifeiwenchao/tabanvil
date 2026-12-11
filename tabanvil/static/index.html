@@ -39,6 +39,7 @@
       <div class="form-grid">
         <label>类型<select name="kind"><option value="mysql">MySQL</option><option value="redis">Redis</option></select></label>
         <label>连接名称<input name="name" required maxlength="128" placeholder="例如 开发数据库"></label>
+        <label class="full">环境<select name="environment"></select></label>
         <label>主机<input name="host" required placeholder="db.internal" spellcheck="false"></label>
         <label>端口<input name="port" type="number" min="1" max="65535" value="3306" required></label>
         <label>用户名<input name="username" autocomplete="off" spellcheck="false"></label>

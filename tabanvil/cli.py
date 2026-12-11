@@ -48,6 +48,7 @@ def main():
     init.add_argument("paths", metavar="PATH", nargs="+")
     add = commands.add_parser("add", help="登记已有工作目录")
     add.add_argument("paths", metavar="PATH", nargs="+")
+    commands.add_parser("doctor", help="检查 IDE 启动、Git 身份及工作目录写权限")
     serve = commands.add_parser("serve", help="启动工作台")
     serve.add_argument("--host", default=os.getenv("TABANVIL_HOST", "127.0.0.1"))
     serve.add_argument("--port", type=int, default=os.getenv("TABANVIL_PORT", "8765"))
@@ -57,6 +58,12 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     try:
+        if args.command == "doctor":
+            from .doctor import run_doctor
+
+            if not run_doctor(args.data_dir.expanduser()):
+                parser.exit(1)
+            return
         store = Store(args.config_dir.expanduser(), args.data_dir.expanduser())
         with store.db() as db:
             initialized = db.execute("SELECT 1 FROM admin").fetchone() is not None

@@ -82,6 +82,9 @@ dialog::backdrop { background:#17231db3 }
 .pane h2 { margin-bottom:15px }
 .pane h3 { margin:14px 0 8px }
 .pane .actions { margin-top:12px }
+.sql-actions { justify-content:space-between }
+.sql-target { flex:1 1 16rem; font:.85rem/1.5 var(--mono); overflow-wrap:anywhere; color:var(--teal) }
+.sql-target.production { color:#923527; font-weight:700 }
 .list { max-height:450px; overflow:auto; margin:8px 0 }
 .list button { display:block; width:100%; text-align:left; border:0; background:transparent; color:var(--teal); font-family:var(--mono); overflow-wrap:anywhere }
 .list button:hover { background:#eaf0e3 }
