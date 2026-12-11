@@ -39,17 +39,7 @@ jobs:
         run: docker exec "$REDIS_ID" redis-cli CONFIG SET requirepass tabanvil-fixture-pass
         env:
           REDIS_ID: ${{ job.services.redis.id }}
-      - name: Run native unit tests
-        shell: pwsh
-        run: |
-          $lines = node --test --test-reporter=spec tests-node/*.test.cjs 2>&1
-          $result = $LASTEXITCODE
-          $lines | Write-Output
-          if ($result -ne 0) {
-            $detail = (($lines | Select-Object -Last 45) -join " | ").Replace('%','%25')
-            Write-Output "::error::$detail"
-            exit $result
-          }
+      - run: node --test tests-node/connections.test.cjs
         env:
           TABANVIL_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
           TABANVIL_TEST_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
@@ -71,7 +61,17 @@ jobs:
           key: runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('upstream/code-server.lock.json') }}
       - run: npm ci
       - run: npm run build
-      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=github --test-reporter-destination=stdout tests-node/*.test.cjs
+      - name: Run native unit tests
+        shell: pwsh
+        run: |
+          $lines = node --test --test-reporter=spec tests-node/*.test.cjs 2>&1
+          $result = $LASTEXITCODE
+          $lines | Write-Output
+          if ($result -ne 0) {
+            $detail = (($lines | Select-Object -Last 45) -join " | ").Replace('%','%25')
+            Write-Output "::error::$detail"
+            exit $result
+          }
       - run: npm run package
       - run: npm install --prefix .cache/browser-test --no-save --ignore-scripts playwright-core@1.66.0
       - run: node scripts/smoke-package.mjs
