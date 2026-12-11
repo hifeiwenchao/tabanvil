@@ -17,6 +17,11 @@ const install = path.join(dir, name);
 const env = { ...process.env, TABANVIL_NO_BROWSER: '1', TABANVIL_CONFIG_DIR: path.join(dir, 'config'), TABANVIL_DATA_DIR: path.join(dir, 'data') };
 const command = path.join(install, windows ? 'lib/node.exe' : 'bin/tabanvil');
 const prefix = windows ? [path.join(install, 'app/cli.cjs')] : [];
+const background = process.env.TABANVIL_TEST_BACKGROUND === '1';
+if (background && process.env.RUNNER_ENVIRONMENT !== 'github-hosted') {
+  throw new Error('Use a disposable GitHub-hosted runner for the background service smoke test');
+}
+let removeService = false;
 let child;
 let logs = '';
 try {
@@ -42,13 +47,28 @@ try {
     await delay(200);
   }
   const setupURL = logs.match(/http:\/\/127\.0\.0\.1:\d+\/setup\/[a-f0-9]{64}/)[0];
-  assert.equal((await fetch(setupURL)).status, 200);
+  const setupPage = await fetch(setupURL);
+  assert.equal(setupPage.status, 200);
+  if (background) assert.match(await setupPage.text(), /type="checkbox" name="background" value="yes"/);
   const settings = new URLSearchParams({ folder: workspace, password, host: '127.0.0.1', port: new URL(origin).port });
+  if (background) {
+    settings.set('background', 'yes');
+    removeService = true;
+  }
   const initialized = await fetch(setupURL, { method: 'POST', headers: { Origin: new URL(setupURL).origin }, body: settings });
-  assert.equal(initialized.status, 200);
-  assert.ok((await initialized.text()).includes(origin));
+  const message = await initialized.text();
+  assert.equal(initialized.status, 200, message.replace(/<[^>]+>/g, ' ').slice(-2000));
+  assert.ok(message.includes(origin));
+  if (background) {
+    assert.match(message, /后台工作台已就绪/);
+    const until = Date.now() + 15000;
+    while (child.exitCode === null && child.signalCode === null && Date.now() < until) await delay(100);
+    assert.equal(child.exitCode, 0, 'Setup process did not release the workbench to the service');
+    const status = execFileSync(command, [...prefix, 'service', 'status'], { env, encoding: 'utf8', timeout: 30000 });
+    assert.ok(status.includes(origin) && status.includes('登录页可访问'), status);
+  }
   for (;;) {
-    if (child.exitCode !== null) throw new Error('Server stopped on startup');
+    if (!background && child.exitCode !== null) throw new Error('Server stopped on startup');
     try {
       const status = (await fetch(origin + '/api/workspaces', { signal: AbortSignal.timeout(1500) })).status;
       assert.equal(status, 401);
@@ -128,6 +148,18 @@ try {
   const logout = await fetch(origin + '/tabanvil/logout', { method: 'POST', headers: { ...headers, Origin: origin }, redirect: 'manual' });
   assert.equal(logout.status, 303);
   assert.equal((await fetch(origin + '/api/workspaces', { headers })).status, 401);
+  if (background) {
+    execFileSync(command, [...prefix, 'service', 'uninstall'], { env, timeout: 30000 });
+    removeService = false;
+    const until = Date.now() + 10000;
+    for (;;) {
+      try {
+        await fetch(origin + '/tabanvil/login', {signal: AbortSignal.timeout(1000)});
+      } catch { break; }
+      if (Date.now() >= until) throw new Error('Workbench still listening after service uninstall');
+      await delay(200);
+    }
+  }
   console.log('Native workbench setup, editor access and logout passed on ' + os);
 } catch (error) {
   console.error(logs.replace(/(\/setup\/)[a-f0-9]{64}/g, '$1[redacted]'));
@@ -137,7 +169,11 @@ try {
   }
   throw error;
 } finally {
-  if (child?.pid) {
+  if (removeService) {
+    try { execFileSync(command, [...prefix, 'service', 'uninstall'], { env, timeout: 30000 }); }
+    catch (error) { console.error('Service cleanup failed', error.message); }
+  }
+  if (child?.pid && child.exitCode === null && child.signalCode === null) {
     try {
       if (windows) execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
       else process.kill(-child.pid, 'SIGKILL');

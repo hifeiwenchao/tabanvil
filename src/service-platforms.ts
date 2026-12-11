@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -13,6 +13,21 @@ const managed = "Managed by tabanvil service install";
 function xml(value: string) {
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value)) throw new Error("LaunchAgent 路径中包含无效控制字符");
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function recentError(log: string) {
+  if (!existsSync(log)) return "";
+  const fd = openSync(log, "r");
+  try {
+    const size = fstatSync(fd).size;
+    const buffer = Buffer.alloc(Math.min(size, 16384));
+    readSync(fd, buffer, 0, buffer.length, size - buffer.length);
+    const bom = Buffer.alloc(2);
+    readSync(fd, bom, 0, 2, 0);
+    const encoding = bom[0] === 0xff && bom[1] === 0xfe ? "utf16le" : "utf8";
+    const errors = buffer.toString(encoding).split(/\r?\n/).filter(line => /error|failed|EADDRINUSE|拒绝|失败/i.test(line));
+    return errors.length ? "\n" + errors.at(-1)!.slice(0, 600) : "";
+  } finally { closeSync(fd); }
 }
 
 function macService(action: Action, root: string, paths: Paths): ServiceInfo {
@@ -73,7 +88,7 @@ ${marker}
   const running = /^\s*state = running$/m.test(info);
   const lastExit = info.match(/^\s*last exit code = (.+)$/m)?.[1];
   return { running, startup: exists || info ? startup : "未注册", detail: info
-    ? (running ? "运行中" : "未运行") + (lastExit ? "，上次退出码 " + lastExit : "") + "，日志 " + log
+    ? (running ? "运行中" : "未运行") + (lastExit ? "，上次退出码 " + lastExit : "") + "，日志 " + log + (running ? "" : recentError(log))
     : exists ? "已注册，当前登录会话尚未加载" : "未注册" };
 }
 
@@ -93,7 +108,7 @@ try {
     if ($_.Exception.GetBaseException().HResult -ne -2147024894) { throw }
   }
   if ($task -and $task.Definition.RegistrationInfo.Description -ne $env:TABANVIL_MARKER) { throw "Existing task is not managed by tabanvil: $name" }
-  if ($env:TABANVIL_ACTION -ne 'status' -and $task) {
+  if ($env:TABANVIL_ACTION -ne 'status' -and $task -and $task.State -eq 4) {
     $task.Stop(0)
     for ($i = 0; $task.State -eq 4 -and $i -lt 50; $i++) { Start-Sleep -Milliseconds 100 }
     if ($task.State -eq 4) { throw "Task did not stop: $name" }
@@ -136,7 +151,7 @@ function windowsService(action: Action, root: string, paths: Paths): ServiceInfo
 $env:TABANVIL_CONFIG_DIR = ${literal(paths.config)}
 $env:TABANVIL_DATA_DIR = ${literal(paths.data)}
 $OutputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-& ${literal(node)} ${literal(cli)} serve --managed >> ${literal(log)} 2>&1
+& ${literal(node)} ${literal(cli)} serve --managed 2>&1 | Out-File -LiteralPath ${literal(log)} -Encoding utf8 -Append
 exit $LASTEXITCODE`;
   const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded(taskScript)], {
     env: { ...process.env, TABANVIL_ACTION: action, TABANVIL_MARKER: managed, TABANVIL_RUNNER: encoded(runner) },
@@ -146,7 +161,7 @@ exit $LASTEXITCODE`;
   if (result.status !== 0) throw new Error("Windows 任务计划程序操作失败：" + result.stderr.trim());
   const task = JSON.parse(result.stdout.trim()) as { present: boolean; running: boolean; result: number; name: string };
   return { running: task.running, startup: task.present ? startup : "未注册", detail: task.present
-    ? (task.running ? "运行中" : "未运行") + "，任务 " + task.name + "，任务结果 " + task.result + "，日志 " + log
+    ? (task.running ? "运行中" : "未运行") + "，任务 " + task.name + "，任务结果 " + task.result + "，日志 " + log + (task.running ? "" : recentError(log))
     : action === "uninstall" ? "用户服务已移除" : "未注册" };
 }
 
