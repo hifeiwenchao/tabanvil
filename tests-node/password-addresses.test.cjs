@@ -13,6 +13,8 @@ const {once} = require('node:events');
 test('自动地址过滤和去重，保留回环和显式网关限制', () => {
   const lan = {family:'IPv4', internal:false, address:'10.0.0.5'};
   const interfaces = {eth:[lan], vpn:[lan,{...lan,address:'10.8.0.8'}], lo:[{...lan,internal:true}], v6:[{...lan,family:'IPv6'}]};
+  const choices = accessAddresses(defaults, {docker0:[{...lan,address:'172.17.0.1'}],eth0:[lan]});
+  assert.deepEqual(choices.slice(1).map(a => a.label), ['内网访问（eth0）','容器网桥（docker0）']);
   const urls = settings => accessAddresses(settings, interfaces).map(a => a.url);
   assert.deepEqual(urls(defaults), [defaults.origin, 'http://10.0.0.5:8765', 'http://10.8.0.8:8765']);
   assert.deepEqual(urls({...defaults,host:'127.0.0.1'}), [defaults.origin]);
