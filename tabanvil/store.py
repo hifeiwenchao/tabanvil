@@ -12,6 +12,8 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from cryptography.fernet import Fernet
 
+from .private_dirs import ensure_private_dir
+
 SESSION_SECONDS = 12 * 3600
 HASHER = PasswordHasher()
 
@@ -19,9 +21,7 @@ HASHER = PasswordHasher()
 class Store:
     def __init__(self, config_dir: Path, data_dir: Path):
         for directory in (config_dir, data_dir):
-            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            if directory.stat().st_mode & 0o077:
-                raise ValueError(f"请为 tabanvil 指定私有目录（权限 0700）：{directory}")
+            ensure_private_dir(directory)
         self.path = data_dir / "tabanvil.sqlite3"
         self.key_path = config_dir / "credentials.key"
         self.data_dir = data_dir
@@ -53,10 +53,19 @@ class Store:
             if db.execute("SELECT 1 FROM admin").fetchone():
                 raise ValueError("工作台已经初始化")
             if not self.key_path.exists():
-                with tempfile.NamedTemporaryFile(dir=self.key_path.parent) as key:
-                    key.write(Fernet.generate_key())
-                    key.flush()
-                    os.link(key.name, self.key_path)
+                fd, candidate = tempfile.mkstemp(dir=self.key_path.parent)
+                try:
+                    with os.fdopen(fd, "wb") as stream:
+                        stream.write(Fernet.generate_key())
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    try:
+                        os.link(candidate, self.key_path)
+                    except FileExistsError:
+                        # A concurrent initializer sharing this config directory published first.
+                        pass
+                finally:
+                    Path(candidate).unlink(missing_ok=True)
             Fernet(self.key_path.read_bytes())
             db.execute("INSERT INTO admin VALUES (1,?)", (HASHER.hash(password),))
             db.executemany("INSERT OR IGNORE INTO workspaces VALUES (?)", [(p,) for p in resolved])

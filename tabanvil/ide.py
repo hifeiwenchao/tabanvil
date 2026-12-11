@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import secrets
 import signal
 import tempfile
 from collections import defaultdict
@@ -38,32 +39,50 @@ class Editor:
                 return self.client
             await self.stop()
             self.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-            # Short path even for deeply nested data directories. mkdtemp creates mode 0700.
-            self.runtime = tempfile.TemporaryDirectory(prefix="tabanvil-", dir="/tmp")
-            socket = Path(self.runtime.name) / "ide.sock"
+            windows = os.name == "nt"
+            # AF_UNIX addresses must stay short on macOS/Linux.
+            self.runtime = tempfile.TemporaryDirectory(prefix="tabanvil-", dir=None if windows else "/tmp")
             config = Path(self.runtime.name) / "config.yaml"
             config.write_text("{}\n")
             binary = os.environ.get("TABANVIL_CODE_SERVER", "code-server")
-            try:
-                self.process = await asyncio.create_subprocess_exec(
-                    binary, "--config", str(config), "--auth", "none",
-                    "--socket", str(socket), "--socket-mode", "0600",
-                    "--user-data-dir", str(self.data_dir / "user"),
+            args = ["--config", str(config), "--user-data-dir", str(self.data_dir / "user"),
                     "--extensions-dir", str(self.data_dir / "extensions"),
-                    "--disable-proxy", "--disable-telemetry", "--disable-update-check",
-                    start_new_session=True,
-                )
-                async with asyncio.timeout(30):
-                    while not socket.is_socket():
-                        if self.process.returncode is not None:
-                            raise OSError("code-server exited during startup")
-                        await asyncio.sleep(0.05)
+                    "--disable-proxy", "--disable-telemetry", "--disable-update-check"]
+            headers = {}
+            try:
+                if windows:
+                    from .windows_editor import WindowsEditorProcess
+
+                    pipe = r"\\.\pipe\tabanvil-" + secrets.token_hex(24)
+                    # code-server accepts the configured hash as its session cookie.
+                    # Only the workbench sends it; the browser uses its own session.
+                    secret = secrets.token_hex(32)
+                    env = {**os.environ, "HASHED_PASSWORD": secret, "CODE_SERVER_COOKIE_SUFFIX": "tabanvil"}
+                    headers["Cookie"] = f"code-server-session-tabanvil={secret}"
+                    args.extend(["--socket", pipe, "--session-socket", pipe + "-session", "--auth", "password"])
+                    self.process = WindowsEditorProcess(binary, args, env)
+                    connector = aiohttp.NamedPipeConnector(path=pipe)
+                else:
+                    socket = str(Path(self.runtime.name) / "ide.sock")
+                    self.process = await asyncio.create_subprocess_exec(
+                        binary, *args, "--socket", socket, "--socket-mode", "0600", "--auth", "none",
+                        start_new_session=True,
+                    )
+                    connector = aiohttp.UnixConnector(path=socket)
                 self.client = aiohttp.ClientSession(
-                    connector=aiohttp.UnixConnector(path=str(socket)),
-                    cookie_jar=aiohttp.DummyCookieJar(),
+                    connector=connector, headers=headers, cookie_jar=aiohttp.DummyCookieJar(),
                     auto_decompress=False,
                     timeout=aiohttp.ClientTimeout(total=None, sock_connect=10),
                 )
+                async with asyncio.timeout(30):
+                    while True:
+                        if self.process.returncode is not None:
+                            raise OSError("code-server exited during startup")
+                        try:
+                            async with self.client.get("http://localhost/healthz", allow_redirects=False):
+                                break
+                        except aiohttp.ClientConnectionError:
+                            await asyncio.sleep(0.05)
                 return self.client
             except (OSError, TimeoutError) as error:
                 await self.stop()
@@ -76,7 +95,9 @@ class Editor:
         if self.client:
             await self.client.close()
             self.client = None
-        if self.process and self.process.returncode is None:
+        if self.process and os.name == "nt":
+            await asyncio.to_thread(self.process.stop)
+        elif self.process and self.process.returncode is None:
             with suppress(ProcessLookupError):
                 os.killpg(self.process.pid, signal.SIGTERM)
             try:

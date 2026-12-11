@@ -9,7 +9,12 @@ from .store import Store
 
 
 def default_dir(setting, xdg, fallback):
-    return Path(os.getenv(setting) or Path(os.getenv(xdg) or Path.home() / fallback) / "tabanvil")
+    if value := os.getenv(setting):
+        return Path(value)
+    if os.name == "nt":
+        base = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return base / "tabanvil" / ("config" if setting == "TABANVIL_CONFIG_DIR" else "data")
+    return Path(os.getenv(xdg) or Path.home() / fallback) / "tabanvil"
 
 
 def loopback(host):
@@ -38,7 +43,7 @@ def canonical_origin(value, *, allow_http=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="tabanvil", description="Linux 个人开发工作台")
+    parser = argparse.ArgumentParser(prog="tabanvil", description="个人开发工作台")
     parser.add_argument("--config-dir", type=Path, default=default_dir(
         "TABANVIL_CONFIG_DIR", "XDG_CONFIG_HOME", ".config"))
     parser.add_argument("--data-dir", type=Path, default=default_dir(
@@ -58,7 +63,8 @@ def main():
     serve.add_argument("--allow-http", action="store_true", default=os.getenv("TABANVIL_ALLOW_HTTP") == "1",
                        help="允许通过指定的 HTTP 地址从远程访问工作台")
     args = parser.parse_args()
-    os.umask(0o077)
+    if os.name != "nt":
+        os.umask(0o077)
     try:
         if args.command == "doctor":
             from .doctor import run_doctor

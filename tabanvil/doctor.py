@@ -14,7 +14,7 @@ from .ide import Editor
 
 
 async def check_editor():
-    with tempfile.TemporaryDirectory(prefix="tabanvil-doctor-", dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="tabanvil-doctor-") as directory:
         editor = Editor(Path(directory))
         try:
             client = await editor.upstream()
@@ -22,7 +22,7 @@ async def check_editor():
                                   allow_redirects=False) as response:
                 if response.status != 200:
                     return False, f"code-server 健康检查返回 HTTP {response.status}，请检查安装版本"
-                return True, "code-server 已启动，私有套接字 HTTP 检查通过"
+                return True, "code-server 已启动，内部 HTTP 检查通过"
         except (HTTPException, aiohttp.ClientError, OSError, TimeoutError):
             return False, "code-server 启动或 HTTP 检查失败，请检查 TABANVIL_CODE_SERVER、PATH 和上方进程日志"
         finally:

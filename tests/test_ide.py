@@ -1,4 +1,3 @@
-import sys
 from contextlib import asynccontextmanager
 
 import pytest
@@ -10,36 +9,8 @@ from tabanvil.ide import close_ide, install_ide, revoke_ide_session
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    executable = tmp_path / "fake-code-server"
-    # The real process contract uses a private Unix socket and accepts CLI flags.
-    executable.write_text(f"#!{sys.executable}\n" + """
-import sys
-from aiohttp import web
-
-async def endpoint(request):
-    if request.path == "/socket":
-        socket = web.WebSocketResponse(protocols=["test"])
-        await socket.prepare(request)
-        async for message in socket:
-            await socket.send_bytes(message.data)
-        return socket
-    if request.path == "/jump":
-        raise web.HTTPFound("/resource")
-    return web.json_response({
-        "path": request.raw_path,
-        "cookie": request.headers.get("Cookie"),
-        "authorization": request.headers.get("Authorization"),
-        "host": request.host,
-        "body": await request.text(),
-    })
-
-app = web.Application()
-app.router.add_route("*", "/{rest:.*}", endpoint)
-web.run_app(app, path=sys.argv[sys.argv.index("--socket") + 1], print=None)
-""")
-    executable.chmod(0o700)
-    monkeypatch.setenv("TABANVIL_CODE_SERVER", str(executable))
+def client(tmp_path, monkeypatch, editor_executable):
+    monkeypatch.setenv("TABANVIL_CODE_SERVER", str(editor_executable))
 
     @asynccontextmanager
     async def lifespan(app):

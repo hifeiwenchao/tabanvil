@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import subprocess
 
@@ -6,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from tabanvil import app as workbench
 from tabanvil.store import Store
+from tabanvil.private_dirs import ensure_private_dir
 from tabanvil.workspaces import git_status
 
 
@@ -25,7 +27,7 @@ def test_git_summary_counts_files_and_handles_detached_head(tmp_path):
     (tmp_path / "renamed").write_text("also unstaged\n")
     folder = tmp_path / "nested"
     folder.mkdir()
-    for name in ["one\nfile", "two"]:
+    for name in ["one file" if os.name == "nt" else "one\nfile", "two"]:
         (folder / name).touch()
     assert git_status(tmp_path) == {"branch": "work", "changed_files": 3}
     git(tmp_path, "checkout", "--detach")
@@ -34,7 +36,7 @@ def test_git_summary_counts_files_and_handles_detached_head(tmp_path):
 
 def test_legacy_workspaces_order_after_ide_navigation(tmp_path, monkeypatch):
     config, data = tmp_path / "config", tmp_path / "data"
-    data.mkdir(mode=0o700)
+    ensure_private_dir(data)
     first, last = tmp_path / "a", tmp_path / "z & 空格"
     first.mkdir()
     last.mkdir()
