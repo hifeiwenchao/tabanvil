@@ -40,8 +40,8 @@ try {
   const ext = path.join(install, 'lib/vscode/extensions/tabanvil-workbench');
   const manifest = JSON.parse(await readFile(path.join(ext, 'package.json'), 'utf8'));
   await readFile(path.join(ext, manifest.main));
-  const socket = createServer();
-  socket.listen(0, '127.0.0.1');
+  const socket = createServer(connection => connection.destroy());
+  socket.listen(0, '0.0.0.0');
   await once(socket, 'listening');
   const { port } = socket.address();
   const origin = 'http://127.0.0.1:' + port;
