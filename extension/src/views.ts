@@ -1,20 +1,43 @@
 import * as vscode from 'vscode';
 import {api, Connection, connectionUrl, environments, queryString, RedisKey, Workspace} from './api';
 
+const statusLabels = {
+  missing:'目录已移动或删除', not_repository:'非 Git 仓库', timeout:'Git 查询超时', unavailable:'Git 状态不可用',
+};
+type GitStatus = {branch:string; changed_files:number} | {reason:keyof typeof statusLabels};
+
 export class Workspaces implements vscode.TreeDataProvider<vscode.TreeItem> {
-  readonly changed = new vscode.EventEmitter<void>();
+  readonly changed = new vscode.EventEmitter<vscode.TreeItem | void>();
   readonly onDidChangeTreeData = this.changed.event;
+  private generation = 0;
   getTreeItem(item: vscode.TreeItem) { return item; }
-  async getChildren() {
-    return (await api<Workspace[]>('/api/workspaces')).map(space => {
+  async getChildren(parent?:vscode.TreeItem) {
+    if (parent) return [];
+    const generation = ++this.generation;
+    const spaces = await api<Workspace[]>('/api/workspaces');
+    const items = spaces.map(space => {
       const item = new vscode.TreeItem(space.name);
       item.iconPath = new vscode.ThemeIcon('folder');
       item.id = space.path;
-      item.description = space.git ? [space.git.branch, space.git.changed_files ? space.git.changed_files + ' 个待提交文件' : '工作区干净'].join(' · ') : space.path;
+      item.description = '正在读取 Git 状态…';
       item.tooltip = [space.path, space.last_opened_at ? '最近打开 ' + new Date(space.last_opened_at).toLocaleString() : ''].filter(Boolean).join('\n');
-      item.command = {command:'tabanvil.openWorkspace', title:'打开项目', arguments:[space.path]};
+      item.command = {command:'tabanvil.openWorkspace', title:'切换项目', arguments:[space.path]};
       return item;
     });
+    const pending = items.values();
+    const loadStatus = async () => {
+      for (const item of pending) {
+        if (generation !== this.generation) return;
+        try {
+          const status = await api<GitStatus>('/api/workspaces/git' + queryString({path:item.id!}));
+          item.description = 'reason' in status ? statusLabels[status.reason]
+            : [status.branch, status.changed_files ? status.changed_files + ' 个待提交文件' : '工作区干净'].join(' · ');
+        } catch { item.description = statusLabels.unavailable; }
+        if (generation === this.generation) this.changed.fire(item);
+      }
+    };
+    for (let i=0; i<Math.min(4,items.length); i++) void loadStatus();
+    return items;
   }
 }
 

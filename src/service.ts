@@ -1,3 +1,4 @@
+import { addressLines } from "./addresses";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -108,7 +109,7 @@ export async function manageService(action: string | undefined, root: string) {
     const message = [
       status.detail, "启动方式：" + status.startup,
       "监听地址：" + settings.host + "  端口：" + settings.port,
-      "访问地址：" + settings.origin,
+      ...addressLines(settings),
       problem ? "登录页探测失败：" + problem : "后台工作台登录页可访问",
     ].join("\n");
     if (problem || !status.running) throw new Error(message);

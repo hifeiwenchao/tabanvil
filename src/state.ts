@@ -42,6 +42,12 @@ export function workspacePath(path: string) {
   return realpathSync(path);
 }
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
+async function credentials(password: string) {
+  if (typeof password !== "string" || password.length < 6 || password.length > 1024) throw new Error("工作台密码长度应为 6 至 1024 个字符");
+  const salt = randomBytes(16);
+  const hash = await derive(password, salt, 64) as Buffer;
+  return {salt: salt.toString("hex"), hash: hash.toString("hex")};
+}
 export class State {
   db: DatabaseSync;
   constructor(readonly paths = directories()) {
@@ -58,10 +64,8 @@ export class State {
     return row && JSON.parse(String(row.settings));
   }
   async init(password: string, path: string, settings: Settings) {
-    if (password.length < 6 || password.length > 1024) throw new Error("工作台密码长度应为 6 至 1024 个字符");
     const folder = workspacePath(path);
-    const salt = randomBytes(16);
-    const hash = await derive(password, salt, 64) as Buffer;
+    const {salt, hash} = await credentials(password);
     this.db.exec("BEGIN IMMEDIATE");
     try {
       if (this.settings()) throw new Error("工作台已初始化");
@@ -72,7 +76,7 @@ export class State {
         try { linkSync(temp,dest); } finally { unlinkSync(temp); }
       }
       this.key();
-      this.db.prepare("INSERT INTO owner VALUES (1,?,?,?)").run(salt.toString("hex"),hash.toString("hex"),JSON.stringify(settings));
+      this.db.prepare("INSERT INTO owner VALUES (1,?,?,?)").run(salt,hash,JSON.stringify(settings));
       this.db.prepare("INSERT OR IGNORE INTO workspaces(path) VALUES (?)").run(folder);
       this.db.exec("COMMIT");
     } catch (error) { this.db.exec("ROLLBACK"); throw error; }
@@ -82,6 +86,14 @@ export class State {
     if (key.length !== 32) throw new Error("连接密钥损坏");
     return key;
   }
+  async resetPassword(password: string) {
+    const {salt, hash} = await credentials(password);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      if (!this.db.prepare("UPDATE owner SET salt=?,password=? WHERE id=1").run(salt,hash).changes) throw new Error("请先初始化工作台");
+      this.db.exec("DELETE FROM sessions; COMMIT");
+    } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+  }
   async login(password: string) {
     if (typeof password !== "string" || password.length > 1024) return;
     const row = this.db.prepare("SELECT salt,password FROM owner WHERE id=1").get();
@@ -90,8 +102,9 @@ export class State {
     if (!timingSafeEqual(actual,Buffer.from(String(row.password),"hex"))) return;
     const token = randomBytes(32).toString("hex");
     this.db.prepare("DELETE FROM sessions WHERE expires<=?").run(Date.now());
-    this.db.prepare("INSERT INTO sessions VALUES (?,?)").run(digest(token),Date.now()+43200000);
-    return token;
+    const saved = this.db.prepare("INSERT INTO sessions SELECT ?,? FROM owner WHERE id=1 AND salt=? AND password=?")
+      .run(digest(token),Date.now()+43200000,row.salt,row.password);
+    return saved.changes ? token : undefined;
   }
   valid(token: string) {
     return !!token && !!this.db.prepare("SELECT 1 FROM sessions WHERE token=? AND expires>?").get(digest(token),Date.now());

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import {api, Connection, connectionUrl, queryString, QueryResult, target} from './api';
 import {DbItem} from './views';
+import {statementAt} from './sql-statement';
 
 interface Binding {connection: Connection; database: string}
 export class Queries implements vscode.Disposable {
@@ -57,7 +58,7 @@ export class Queries implements vscode.Disposable {
     this.run.text = binding
       ? '$(play) 执行 SQL · ' + target(binding.connection,binding.database).replace(/\$\(/g,'\\$(')
       : '$(database) 选择连接并执行 SQL';
-    this.run.tooltip = '执行当前选择的 SQL 或整篇查询';
+    this.run.tooltip = '执行选中的 SQL，未选择时执行光标所在的语句';
     this.run.show();
   }
 
@@ -101,7 +102,14 @@ export class Queries implements vscode.Disposable {
     const document = editor.document;
     const uri = document.uri.toString();
     const version = document.version;
-    const sql = document.getText(editor.selection.isEmpty ? undefined : editor.selection).trim();
+    const initialSelection = editor.selection;
+    let selection = initialSelection;
+    if (selection.isEmpty) {
+      const range = statementAt(document.getText(), document.offsetAt(selection.active));
+      if (!range) throw new Error('请将光标放在要执行的 SQL 语句上，或选中 SQL');
+      selection = new vscode.Selection(document.positionAt(range.start), document.positionAt(range.end));
+    }
+    const sql = document.getText(selection).trim();
     if (!sql) throw new Error('请输入 SQL');
     if (this.activeRuns.has(uri)) return;
     this.activeRuns.add(uri);
@@ -123,9 +131,11 @@ export class Queries implements vscode.Disposable {
         await this.remember(document, {connection:current, database:binding.database});
         throw new Error('连接目标已更改，请核对状态栏后重新执行');
       }
-      if (document.isClosed || vscode.window.activeTextEditor !== editor || document.version !== version) {
-        throw new Error('SQL 编辑器已切换或内容已改变，请核对查询后重新执行');
+      if (document.isClosed || vscode.window.activeTextEditor !== editor || document.version !== version ||
+          !initialSelection.isEqual(editor.selection)) {
+        throw new Error('SQL 编辑器、内容或选区已改变，请核对查询后重新执行');
       }
+      if (initialSelection.isEmpty) editor.selection = selection;
       const result = await api<QueryResult>(connectionUrl(current.id) + '/mysql/query','POST',{database:binding.database, sql});
       const header = target(current,binding.database);
       const text = result.affected !== null ? '受影响行数：' + result.affected :

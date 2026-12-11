@@ -19,7 +19,6 @@ export interface Connection {
 export interface Workspace {
   path: string;
   name: string;
-  git: {branch: string; changed_files: number} | null;
   last_opened_at: number | null;
 }
 export interface RedisKey {key: string; token: string}

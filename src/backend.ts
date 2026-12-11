@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { type Socket } from "node:net";
 import { State, workspacePath } from "./state";
 import { mountConnections } from "./connections";
-import { listWorkspaces } from "./workspaces";
+import { cachedGitStatus, listWorkspaces, rememberWorkspace } from "./workspaces";
 import { localTarget, loginPage, page } from "./pages";
 
 import {serviceProof} from "./service-health";
@@ -26,6 +26,13 @@ function mountAPI(app:Express, state:State) {
   app.use("/api",express.json({limit:"2mb"}));
   app.get("/api/workspaces",async (_req,res,next)=>{
     try {res.json(await listWorkspaces(state));} catch(error){next(error);}
+  });
+  app.get("/api/workspaces/git",async (req,res)=>{
+    const path=req.query.path;
+    if(typeof path!=="string" || !state.db.prepare("SELECT 1 FROM workspaces WHERE path=?").get(path)){
+      res.status(404).json({detail:"找不到该项目"}); return;
+    }
+    res.json(await cachedGitStatus(path));
   });
   app.post("/api/workspaces",(req,res)=>{
     try {
@@ -90,7 +97,8 @@ export async function install(app: Express, ws: Express) {
       return;
     }
     if(req.path==="/" && req.method==="GET" && typeof req.query.folder==="string"){
-      state.db.prepare("UPDATE workspaces SET opened=? WHERE path=?").run(Date.now(),req.query.folder);
+      const folder=req.query.folder;
+      res.once("finish",()=>{ if(res.statusCode===200) rememberWorkspace(state,folder); });
     }
     next();
   });

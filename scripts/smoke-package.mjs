@@ -25,6 +25,15 @@ let removeService = false;
 let child;
 let browser;
 let logs = '';
+function startForeground() {
+  const proc = spawn(command, [...prefix, 'serve'], { env, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });
+  for (const stream of [proc.stdout, proc.stderr]) stream.on('data', data => { logs = (logs + data).slice(-8000); });
+  return proc;
+}
+function stopForeground(proc) {
+  if (windows) execFileSync('taskkill', ['/pid', String(proc.pid), '/t', '/f'], { stdio: 'ignore' });
+  else process.kill(-proc.pid, 'SIGKILL');
+}
 try {
   execFileSync('tar', ['-xzf', archive, '-C', dir]);
   if (windows) execFileSync('cmd.exe', ['/d', '/c', 'bin\\tabanvil.cmd --help'], { cwd: install, env });
@@ -48,8 +57,7 @@ try {
     await writeFile(path.join(workspace, 'search.txt'), 'tabanvil-search-smoke-result');
   }
   const password = '123456';
-  child = spawn(command, [...prefix, 'serve'], { env, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { logs = (logs + data).slice(-8000); });
+  child = startForeground();
   const deadline = Date.now() + 60000;
   while (!logs.match(/http:\/\/127\.0\.0\.1:\d+\/setup\/[a-f0-9]{64}/)) {
     if (Date.now() > deadline || child.exitCode !== null) throw new Error('First-run setup did not start');
@@ -173,6 +181,39 @@ try {
       throw new Error(String(error) + '\n' + detail.replace(/[a-f\d]{32,}/gi, '[redacted]'));
     }
   }
+  if (!background) {
+    const secondDir = path.join(dir, '第二个 workspace');
+    await mkdir(secondDir);
+    const second = await realpath(secondDir);
+    const switched = await fetch(origin + '/?' + new URLSearchParams({folder:second}), {headers});
+    assert.equal(switched.status, 200);
+    assert.match(await switched.text(), /vscode-workbench-web-configuration/);
+    const recents = await (await fetch(origin + '/api/workspaces', {headers})).json();
+    assert.deepEqual(recents.map(project => project.path), [second, workspace]);
+
+    const exited = once(child, 'exit', {signal: AbortSignal.timeout(15000)});
+    stopForeground(child);
+    await exited;
+    child = startForeground();
+    const until = Date.now() + 60000;
+    let resumed;
+    for (;;) {
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error('Restarted workbench exited');
+      try {
+        resumed = await fetch(origin, {headers, signal: AbortSignal.timeout(5000)});
+        break;
+      } catch (error) {
+        if (Date.now() >= until) throw error;
+        await delay(200);
+      }
+    }
+    assert.equal(resumed.status, 200);
+    const restored = new URL(resumed.url).searchParams.get('folder');
+    assert.ok(restored, 'Workbench root must reopen a folder');
+    assert.equal(await realpath(restored), second);
+    assert.match(await resumed.text(), /vscode-workbench-web-configuration/);
+    console.log('Reopened the most recent workspace after restarting the packaged foreground server');
+  }
   const logout = await fetch(origin + '/tabanvil/logout', { method: 'POST', headers: { ...headers, Origin: origin }, redirect: 'manual' });
   assert.equal(logout.status, 303);
   assert.equal((await fetch(origin + '/api/workspaces', { headers })).status, 401);
@@ -204,8 +245,7 @@ try {
   }
   if (child?.pid && child.exitCode === null && child.signalCode === null) {
     try {
-      if (windows) execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
-      else process.kill(-child.pid, 'SIGKILL');
+      stopForeground(child);
     } catch { /* A failed launch may already have exited. */ }
   }
   await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

@@ -208,3 +208,28 @@ index 8befd99..16c04ea 100644
  }
  
  /** Ensures that the input is sanitized by checking
+diff --git a/src/node/routes/vscode.ts b/src/node/routes/vscode.ts
+--- a/src/node/routes/vscode.ts
++++ b/src/node/routes/vscode.ts
+@@ -11,7 +11,7 @@ import { CodeArgs, toCodeArgs } from "../cli"
+ import { isDevMode, vsRootPath } from "../constants"
+ import { authenticated, ensureAuthenticated, ensureOrigin, redirect, replaceTemplates, self } from "../http"
+ import { SocketProxyProvider } from "../socket"
+-import { isFile } from "../util"
++import { isDirectory, isFile } from "../util"
+ import { type WebsocketRequest, Router as WsRouter } from "../wsRouter"
+ 
+ export const router = express.Router()
+@@ -133,7 +133,11 @@ router.get("/", ensureVSCodeLoaded, async (req, res, next) => {
+     const lastOpened = settings.query || {}
+     // This flag disables the last opened behavior
+     const IGNORE_LAST_OPENED = req.args["ignore-last-opened"]
+-    const HAS_LAST_OPENED_FOLDER_OR_WORKSPACE = lastOpened.folder || lastOpened.workspace
++    let lastFolder = typeof lastOpened.folder === "string" ? lastOpened.folder : undefined
++    if (lastFolder && process.platform === "win32") {
++      lastFolder = lastFolder.replace(/^\/(?=[a-z]:\/)/i, "")
++    }
++    const HAS_LAST_OPENED_FOLDER_OR_WORKSPACE = lastOpened.workspace || (lastFolder && await isDirectory(lastFolder))
+     const HAS_FOLDER_OR_WORKSPACE_FROM_CLI = req.args._.length > 0
+     const to = self(req)
+ 

@@ -1,3 +1,4 @@
+import {addressLines} from "./addresses";
 import {parseArgs} from "node:util";
 import {createInterface} from "node:readline/promises";
 import {Writable} from "node:stream";
@@ -8,6 +9,7 @@ import {execFileSync} from "node:child_process";
 import {State,workspacePath} from "./state";
 import {settingsFrom} from "./settings";
 import {manageService} from "./service";
+import {recentWorkspace} from "./workspaces";
 import {firstRun} from "./setup";
 
 async function passwordFromTerminal(){
@@ -45,7 +47,7 @@ async function main() {
   },allowPositionals:true});
   const command=positionals[0] || "serve";
   if(values.help){
-    console.log("tabanvil [serve | init | add | doctor | service]\ninit --workspace PATH [--password-stdin]\nserve/init [--origin URL] [--host IP] [--port PORT] [--allow-http] [--cert FILE --key FILE]\nadd PATH\nservice install | status | uninstall"); return;
+    console.log("tabanvil [serve | init | passwd | add | doctor | service]\ninit --workspace PATH [--password-stdin]\nserve/init [--origin URL] [--host IP] [--port PORT] [--allow-http] [--cert FILE --key FILE]\npasswd [--password-stdin]\nadd PATH\nservice install | status | uninstall"); return;
   }
   const root=resolve(__dirname,"..");
   if(command==="service"){await manageService(positionals[1],root);return;}
@@ -53,11 +55,15 @@ async function main() {
   const input={origin:values.origin,host:values.host,port:values.port,cert:values.cert,key:values.key,allowHttp:values["allow-http"]};
   try {
     if(command==="doctor"){doctor(state,root);return;}
-    if(command==="init"){
+    if(command==="init" || command==="passwd"){
       const password=values["password-stdin"]?readFileSync(0,"utf8").replace(/\r?\n$/,""):await passwordFromTerminal();
+      if(command==="passwd"){
+        await state.resetPassword(password);
+        console.log("密码已更新，所有已登录会话已注销");return;
+      }
       const config=settingsFrom(input);
       await state.init(password,values.workspace||positionals[1]||process.cwd(),config);
-      console.log("工作台已初始化，运行 tabanvil serve 访问 "+config.origin);return;
+      console.log(["工作台已初始化，运行 tabanvil serve 后可访问", ...addressLines(config)].join("\n"));return;
     }
     if(command==="add"){
       if(!state.settings()) throw new Error("请先初始化");
@@ -81,11 +87,10 @@ async function main() {
     const args=["--config",cfg,"--auth","none","--vscode-option","auth=password","--host",settings.host,"--port",String(settings.port),"--user-data-dir",join(state.paths.data,"editor"),"--extensions-dir",join(state.paths.data,"extensions"),"--disable-proxy","--disable-telemetry","--disable-update-check","--app-name","tabanvil"];
     if(process.platform==="win32") args.push("--session-socket","\\\\.\\pipe\\tabanvil-"+randomBytes(20).toString("hex"));
     if(settings.cert) args.push("--cert",settings.cert,"--cert-key",settings.key!);
-    const recent=state.db.prepare("SELECT path FROM workspaces ORDER BY opened DESC,path LIMIT 1").get();
-    if(recent) args.push(String(recent.path));
+    const recent=recentWorkspace(state);
+    if(recent) args.push(recent);
     process.argv=[process.execPath,entry,...args];
-    console.log("监听 " + settings.host + ":" + settings.port + "，访问地址：" + settings.origin);
-    if (settings.autoOrigin) console.log("远程访问可将浏览器地址中的主机替换为开发机 IP 或主机名");
+    console.log(["监听 " + settings.host + ":" + settings.port, ...addressLines(settings)].join("\n"));
     require(entry);
   } finally {state.db.close();}
 }

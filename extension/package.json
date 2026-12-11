@@ -49,7 +49,7 @@
     "viewsWelcome": [
       {
         "view": "tabanvil.workspaces",
-        "contents": "[登记项目](command:tabanvil.addWorkspace)"
+        "contents": "[切换项目](command:tabanvil.openWorkspace)"
       },
       {
         "view": "tabanvil.databases",
@@ -77,8 +77,9 @@
       },
       {
         "command": "tabanvil.openWorkspace",
-        "title": "打开项目",
-        "category": "Tabanvil"
+        "title": "切换项目",
+        "category": "Tabanvil",
+        "icon": "$(folder-opened)"
       },
       {
         "command": "tabanvil.addConnection",
@@ -148,7 +149,7 @@
     "menus": {
       "view/title": [
         {
-          "command": "tabanvil.addWorkspace",
+          "command": "tabanvil.openWorkspace",
           "when": "view == tabanvil.workspaces",
           "group": "navigation@0"
         },
@@ -201,6 +202,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "tabanvil.addWorkspace",
+          "when": "false"
+        },
         {
           "command": "tabanvil.editConnection",
           "when": "false"

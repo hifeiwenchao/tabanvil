@@ -20,24 +20,34 @@ export function activate(context: vscode.ExtensionContext) {
 
   command('refreshWorkspaces', () => spaces.changed.fire());
   command('refreshDatabases', () => databases.refresh());
-  command('addWorkspace', async () => {
-    const path = await vscode.window.showInputBox({title:'在开发机上登记项目', prompt:'已有工作目录的绝对路径', ignoreFocusOut:true});
-    if (!path) return;
-    await api('/api/workspaces','POST',{path});
-    spaces.changed.fire();
-  });
-  command('openWorkspace', async (path?: string) => {
+  async function switchWorkspace(path?:string) {
+    const existing = vscode.workspace.workspaceFolders?.[0].uri;
+    let location = existing ?? context.extensionUri;
     if (!path) {
       const projects = await api<Workspace[]>('/api/workspaces');
-      const choice = await vscode.window.showQuickPick(projects.map(w => ({label:w.name,description:w.path})),{title:'打开项目'});
-      path = choice?.description;
+      const browse = {label:'$(folder-opened) 浏览其他目录…',description:''};
+      const choice = await vscode.window.showQuickPick([...projects.map(w => ({label:w.name,description:w.path})),browse], {
+        title:'切换项目',matchOnDescription:true,
+      });
+      if (!choice) return;
+      if (choice === browse) {
+        const selected = await vscode.window.showOpenDialog({
+          title:'选择开发机上的项目目录',openLabel:'切换项目',canSelectFiles:false,canSelectFolders:true,
+          canSelectMany:false,defaultUri:existing,
+        });
+        if (!selected?.length) return;
+        location = selected[0];
+        path = location.fsPath;
+      } else path = choice.description;
     }
     if (!path) return;
-    const existing = vscode.workspace.workspaceFolders?.[0].uri;
-    let uri = vscode.Uri.file(path);
-    if (existing?.scheme === 'vscode-remote') uri = uri.with({scheme:existing.scheme,authority:existing.authority});
+    const project = await api<{path:string}>('/api/workspaces','POST',{path});
+    let uri = vscode.Uri.file(project.path);
+    if (location.scheme === 'vscode-remote') uri = uri.with({scheme:location.scheme,authority:location.authority});
     await vscode.commands.executeCommand('vscode.openFolder',uri,false);
-  });
+  }
+  command('addWorkspace', () => switchWorkspace());
+  command('openWorkspace', switchWorkspace);
   command('addConnection', async () => { if (await editConnection()) databases.refresh(); });
   command('editConnection', async (item: DbItem) => { if (await editConnection(item.connection)) databases.refresh(); });
   command('deleteConnection', async (item: DbItem) => {
