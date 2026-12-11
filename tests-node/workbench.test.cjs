@@ -23,11 +23,11 @@ test('初次初始化、重启登录、会话撤销和密钥复用', async t=>{
 $ErrorActionPreference = 'Stop'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 foreach ($path in @($env:TABANVIL_TEST_CONFIG, $env:TABANVIL_TEST_DATA)) {
-  $acl = Get-Acl -LiteralPath $path
+  $acl = [System.IO.Directory]::GetAccessControl($path)
   if (-not $acl.AreAccessRulesProtected) { throw 'Directory still inherits access from its parent' }
 }
 foreach ($path in @($env:TABANVIL_TEST_KEY, $env:TABANVIL_TEST_DB)) {
-  $acl = Get-Acl -LiteralPath $path
+  $acl = [System.IO.File]::GetAccessControl($path)
   $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
   if ($rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid -or -not $rules[0].IsInherited) {
     throw 'Private file did not inherit the owner-only DACL'

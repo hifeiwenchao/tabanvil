@@ -119,6 +119,10 @@ try {
   console.log('Native workbench setup, editor access and logout passed on ' + os);
 } catch (error) {
   console.error(logs.replace(/(\/setup\/)[a-f0-9]{64}/g, '$1[redacted]'));
+  if (process.env.GITHUB_ACTIONS) {
+    const detail = String(error.stack || error).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+    console.log("::error::" + detail);
+  }
   throw error;
 } finally {
   if (child?.pid) {
