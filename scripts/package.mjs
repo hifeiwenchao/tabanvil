@@ -96,6 +96,8 @@ const output = path.join(tmp, name);
 try {
   await runtime(output, tmp);
   await compileServer(output, tmp);
+  // The patched server authenticates exclusively through the tabanvil backend.
+  await rm(path.join(output, 'node_modules/argon2'), { recursive: true, force: true });
   const app = path.join(output, 'app');
   await mkdir(app);
   if (os === "linux") await cp(path.join(root, "deploy/tabanvil.service.in"), path.join(app, "tabanvil.service.in"));

@@ -98,3 +98,113 @@ index 7ce2068..52041a9 100644
      }
      return this._proxyServer
    }
+diff --git a/src/node/util.ts b/src/node/util.ts
+index 8befd99..16c04ea 100644
+--- a/src/node/util.ts
++++ b/src/node/util.ts
+@@ -1,4 +1,3 @@
+-import * as argon2 from "argon2"
+ import * as cp from "child_process"
+ import * as crypto from "crypto"
+ import envPaths from "env-paths"
+@@ -137,23 +136,6 @@ export const generatePassword = async (length = 24): Promise<string> => {
+   return buffer.toString("hex").substring(0, length)
+ }
+ 
+-/**
+- * Used to hash the password.
+- */
+-export const hash = async (password: string): Promise<string> => {
+-  return await argon2.hash(password)
+-}
+-
+-/**
+- * Used to verify if the password matches the hash
+- */
+-export const isHashMatch = async (password: string, hash: string) => {
+-  if (password === "" || hash === "" || !hash.startsWith("$")) {
+-    return false
+-  }
+-  return await argon2.verify(hash, password)
+-}
+-
+ /**
+  * Used to hash the password using the sha256
+  * algorithm. We only use this to for checking
+@@ -220,45 +202,9 @@ type HandlePasswordValidationArgs = {
+  * Checks if a password is valid and also returns the hash
+  * using the PasswordMethod
+  */
+-export async function handlePasswordValidation({
+-  passwordMethod,
+-  passwordFromArgs,
+-  passwordFromRequestBody,
+-  hashedPasswordFromArgs,
+-}: HandlePasswordValidationArgs): Promise<PasswordValidation> {
+-  const passwordValidation = <PasswordValidation>{
+-    isPasswordValid: false,
+-    hashedPassword: "",
+-  }
+-
+-  switch (passwordMethod) {
+-    case "PLAIN_TEXT": {
+-      const isValid = passwordFromArgs ? safeCompare(passwordFromRequestBody, passwordFromArgs) : false
+-      passwordValidation.isPasswordValid = isValid
+-
+-      const hashedPassword = await hash(passwordFromRequestBody)
+-      passwordValidation.hashedPassword = hashedPassword
+-      break
+-    }
+-    case "SHA256": {
+-      const isValid = isHashLegacyMatch(passwordFromRequestBody, hashedPasswordFromArgs || "")
+-      passwordValidation.isPasswordValid = isValid
+-
+-      passwordValidation.hashedPassword = hashedPasswordFromArgs || (await hashLegacy(passwordFromRequestBody))
+-      break
+-    }
+-    case "ARGON2": {
+-      const isValid = await isHashMatch(passwordFromRequestBody, hashedPasswordFromArgs || "")
+-      passwordValidation.isPasswordValid = isValid
+-
+-      passwordValidation.hashedPassword = hashedPasswordFromArgs || ""
+-      break
+-    }
+-    default:
+-      break
+-  }
+-
+-  return passwordValidation
++export async function handlePasswordValidation(_args: HandlePasswordValidationArgs): Promise<PasswordValidation> {
++  // Only tabanvil's session middleware may authenticate a user.
++  return { isPasswordValid: false, hashedPassword: "" }
+ }
+ 
+ export type IsCookieValidArgs = {
+@@ -269,25 +215,8 @@ export type IsCookieValidArgs = {
+ }
+ 
+ /** Checks if a req.cookies.key is valid using the PasswordMethod */
+-export async function isCookieValid({
+-  passwordFromArgs = "",
+-  cookieKey,
+-  hashedPasswordFromArgs = "",
+-  passwordMethod,
+-}: IsCookieValidArgs): Promise<boolean> {
+-  let isValid = false
+-  switch (passwordMethod) {
+-    case "PLAIN_TEXT":
+-      isValid = await isHashMatch(passwordFromArgs, cookieKey)
+-      break
+-    case "ARGON2":
+-    case "SHA256":
+-      isValid = safeCompare(cookieKey, hashedPasswordFromArgs)
+-      break
+-    default:
+-      break
+-  }
+-  return isValid
++export async function isCookieValid(_args: IsCookieValidArgs): Promise<boolean> {
++  return false
+ }
+ 
+ /** Ensures that the input is sanitized by checking
