@@ -99,6 +99,7 @@ try {
   const app = path.join(output, 'app');
   await mkdir(app);
   if (os === "linux") await cp(path.join(root, "deploy/tabanvil.service.in"), path.join(app, "tabanvil.service.in"));
+  if (os === "windows") await cp(path.join(root, "deploy/WindowsServiceJob.cs"), path.join(app, "WindowsServiceJob.cs"));
   await build({
     entryPoints: ['src/backend.ts', 'src/cli.ts'], absWorkingDir: root, outdir: app,
     bundle: true, platform: 'node', target: 'node24', packages: 'external', format: 'cjs',

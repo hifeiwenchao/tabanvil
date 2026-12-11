@@ -148,6 +148,13 @@ function windowsService(action: Action, root: string, paths: Paths): ServiceInfo
   const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'";
   const encoded = (script: string) => Buffer.from(script, "utf16le").toString("base64");
   const runner = `
+try {
+  Add-Type -Path ${literal(join(root, "app", "WindowsServiceJob.cs"))} -ErrorAction Stop
+  [TabanvilServiceJob]::Attach()
+} catch {
+  ("Windows service job error: " + $_.Exception.Message) | Out-File -LiteralPath ${literal(log)} -Encoding utf8 -Append
+  exit 1
+}
 $env:TABANVIL_CONFIG_DIR = ${literal(paths.config)}
 $env:TABANVIL_DATA_DIR = ${literal(paths.data)}
 $OutputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
