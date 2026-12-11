@@ -73,6 +73,9 @@ jobs:
             exit $result
           }
       - run: npm run package
+      - name: Inventory macOS native code and signatures
+        if: runner.os == 'macOS'
+        run: node scripts/audit-macos.mjs build/tabanvil-macos-*
       - run: npm install --prefix .cache/browser-test --no-save --ignore-scripts playwright-core@1.66.0
       - name: Prepare Linux user service manager
         if: runner.os == 'Linux'

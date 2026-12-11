@@ -6,6 +6,8 @@
 
 下载与你的开发机系统和 CPU 对应的 **CI 测试包**，解压到自己的应用目录。包内包含启动器、Node.js、定制编辑器和工作台扩展。Git 提交使用开发机已有的 Git 和身份配置。
 
+macOS 的 CI 压缩包用于开发验证。通过浏览器下载后，Gatekeeper 可能拦截编辑器原生组件。供其他 Mac 直接安装的 DMG 需要 Developer ID 签名并通过 Apple 公证。[macOS 分发构建说明](docs/macos-signing.md)
+
 - Linux 或 macOS，在解压目录运行 `./bin/tabanvil`。
 - Windows x64，双击 `bin\tabanvil.cmd`，也可从 PowerShell 运行 `.\bin\tabanvil.cmd`。
 
