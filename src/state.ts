@@ -7,8 +7,8 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 const derive = promisify(scrypt);
-export interface Settings { origin: string; host: string; port: number; cert?: string; key?: string }
-export const defaults: Settings = { origin: "http://127.0.0.1:8765", host: "127.0.0.1", port: 8765 };
+export interface Settings { autoOrigin?: boolean; origin: string; host: string; port: number; cert?: string; key?: string }
+export const defaults: Settings = { origin: "http://127.0.0.1:8765", host: "0.0.0.0", autoOrigin: true, port: 8765 };
 export function directories() {
   const env = process.env;
   const windows = join(env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "tabanvil-node");

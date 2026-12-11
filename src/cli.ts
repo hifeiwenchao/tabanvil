@@ -75,6 +75,7 @@ async function main() {
     const settings=Object.values(input).some(v=>v!==undefined)?settingsFrom(input,previous):previous;
     const cfg=join(state.paths.config,"editor.yaml");
     if(!existsSync(cfg)) writeFileSync(cfg,"{}\n",{flag:"wx",mode:0o600});
+    process.env.TABANVIL_AUTO_ORIGIN = settings.autoOrigin ? "1" : "0";
     process.env.TABANVIL_PUBLIC_ORIGIN=settings.origin;
     const entry=join(root,"out/node/entry.js");
     const args=["--config",cfg,"--auth","none","--host",settings.host,"--port",String(settings.port),"--user-data-dir",join(state.paths.data,"editor"),"--extensions-dir",join(state.paths.data,"extensions"),"--disable-proxy","--disable-telemetry","--disable-update-check","--app-name","tabanvil"];
@@ -83,7 +84,8 @@ async function main() {
     const recent=state.db.prepare("SELECT path FROM workspaces ORDER BY opened DESC,path LIMIT 1").get();
     if(recent) args.push(String(recent.path));
     process.argv=[process.execPath,entry,...args];
-    console.log("工作台访问地址："+settings.origin);
+    console.log("监听 " + settings.host + ":" + settings.port + "，访问地址：" + settings.origin);
+    if (settings.autoOrigin) console.log("远程访问可将浏览器地址中的主机替换为开发机 IP 或主机名");
     require(entry);
   } finally {state.db.close();}
 }

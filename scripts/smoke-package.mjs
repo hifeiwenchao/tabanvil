@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -34,7 +34,11 @@ try {
   const socket = createServer();
   socket.listen(0, '127.0.0.1');
   await once(socket, 'listening');
-  const origin = 'http://127.0.0.1:' + socket.address().port;
+  const { port } = socket.address();
+  const origin = 'http://127.0.0.1:' + port;
+  const localhost = 'http://localhost:' + port;
+  const lan = Object.values(networkInterfaces()).flat().find(address => address?.family === 'IPv4' && !address.internal);
+  const browserOrigin = lan ? 'http://' + lan.address + ':' + port : localhost;
   await new Promise(resolve => socket.close(resolve));
   const workspaceDir = path.join(dir, '开发 workspace');
   await mkdir(workspaceDir);
@@ -53,12 +57,12 @@ try {
   if (process.env.TABANVIL_TEST_BROWSER) {
     const { createRequire } = await import('node:module');
     const { chromium } = createRequire(path.resolve(process.env.TABANVIL_TEST_BROWSER, 'package.json'))('playwright-core');
-    browser = await chromium.launch({ channel: 'chrome', headless: true });
+    browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--no-proxy-server'] });
     const setup = await browser.newPage();
     await setup.goto(setupURL);
     await setup.locator('[name="folder"]').fill(workspace);
     await setup.locator('[name="password"]').fill(password);
-    await setup.locator('[name="host"]').selectOption('127.0.0.1');
+    assert.equal(await setup.locator('[name="host"]').count(), 0, 'Setup should not require an address selection');
     await setup.locator('[name="port"]').fill(new URL(origin).port);
     if (background) await setup.getByRole('checkbox').check();
     const [response] = await Promise.all([
@@ -67,10 +71,10 @@ try {
     ]);
     message = await response.text();
     assert.equal(response.status(), 200, message.replace(/<[^>]+>/g, ' ').slice(-2000));
-    assert.equal(await setup.getByRole('link').getAttribute('href'), origin);
+    assert.ok((await setup.getByRole('link').evaluateAll(links => links.map(link => link.origin))).includes(origin));
     await setup.close();
   } else {
-    const settings = new URLSearchParams({ folder: workspace, password, host: '127.0.0.1', port: new URL(origin).port });
+    const settings = new URLSearchParams({ folder: workspace, password, port: new URL(origin).port });
     if (background) settings.set('background', 'yes');
     const response = await fetch(setupURL, { method: 'POST', headers: { Origin: new URL(setupURL).origin }, body: settings });
     message = await response.text();
@@ -95,6 +99,10 @@ try {
       if (Date.now() > deadline || error.code === 'ERR_ASSERTION') throw error;
       await delay(300);
     }
+  }
+  for (const address of new Set([localhost, browserOrigin])) {
+    const guest = await fetch(address + '/api/workspaces', { signal: AbortSignal.timeout(5000) });
+    assert.equal(guest.status, 401, address + ' should reach the same authenticated workbench');
   }
   const wsStatus = await new Promise((resolve, reject) => {
     const req = request(origin, { headers: { Connection: 'Upgrade', Upgrade: 'websocket', Origin: origin }, timeout: 5000 });
@@ -125,7 +133,7 @@ try {
         activeSockets.add(socket);
         socket.on('close', () => activeSockets.delete(socket));
       });
-      await page.goto(origin + entry.url);
+      await page.goto(browserOrigin + entry.url);
       await page.locator('input[name="password"]').fill(password);
       await page.getByRole('button').click();
       await page.locator('.monaco-workbench').waitFor({ timeout: 60000 });
@@ -137,9 +145,10 @@ try {
       assert.ok(activeSockets.size, 'Editor did not establish a WebSocket');
       const openSockets = [...activeSockets];
       const logoutPage = await context.newPage();
-      await logoutPage.goto(origin + '/tabanvil/logout');
+      await logoutPage.goto(browserOrigin + '/tabanvil/logout');
       await logoutPage.getByRole('button', { name: '退出登录' }).click();
-      await logoutPage.waitForURL('**/tabanvil/login');
+      await logoutPage.waitForURL(browserOrigin + '/tabanvil/login');
+      assert.equal((await context.request.get(browserOrigin + '/api/workspaces')).status(), 401);
       const until = Date.now() + 10000;
       while (openSockets.some(socket => !socket.isClosed())) {
         if (Date.now() > until) throw new Error('Logged-out editor still has an active WebSocket');

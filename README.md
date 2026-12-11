@@ -9,7 +9,7 @@
 - Linux 或 macOS，在解压目录运行 `./bin/tabanvil`。
 - Windows x64，双击 `bin\tabanvil.cmd`，也可从 PowerShell 运行 `.\bin\tabanvil.cmd`。
 
-首次启动自动打开本机设置页面，同时在终端打印带一次性凭据的地址。填写开发机上的项目目录，设置至少 12 个字符的登录密码，选择本机或内网访问。勾选“注册后台服务”后，设置页会启动并验证后台登录页，显示成功后即可关闭终端。保留前台运行时，需要保持启动器运行。
+首次启动自动打开本机设置页面，同时在终端打印带一次性凭据的地址。填写开发机上的项目目录，设置至少 12 个字符的登录密码，按需设置端口。工作台默认监听所有 IPv4 接口（0.0.0.0），浏览器可使用任一可达的开发机 IP 或主机名。勾选“注册后台服务”后，设置页会启动并验证后台登录页，显示成功后即可关闭终端。保留前台运行时，需要保持启动器运行。
 
 ### 管理后台服务
 
@@ -28,12 +28,11 @@ macOS 使用当前账号的 LaunchAgent，Windows 使用当前账号的登录计
 ### 没有桌面的 Linux 开发机
 
 ```sh
-./bin/tabanvil init --workspace /home/me/work/project \
-  --host 10.20.30.40 --origin http://10.20.30.40:8765 --allow-http
+./bin/tabanvil init --workspace /home/me/work/project
 ./bin/tabanvil service install
 ```
 
-在固定的解压目录中，用开发机上拥有项目文件的账号运行以上命令。把两处 IP 换成开发机的实际内网地址。如果已经完成初始化，停止前台运行的 tabanvil，直接执行第二条命令。它会注册并立即启动当前账号的 systemd 用户服务，以后登录时自动启动。移动或更换安装目录后，在新目录再次运行安装命令。
+在固定的解压目录中，用开发机上拥有项目文件的账号运行以上命令。如果已经完成初始化，停止前台运行的 tabanvil，直接执行第二条命令。它会注册并立即启动当前账号的 systemd 用户服务，以后登录时自动启动。移动或更换安装目录后，在新目录再次运行安装命令。
 
 需要开发机开机后、账号尚未登录时也能远程访问，可执行一次 `loginctl enable-linger "$(id -un)"`。系统要求授权时请联系管理员。
 
@@ -45,7 +44,7 @@ journalctl --user -u tabanvil.service -f
 
 运行 `./bin/tabanvil service uninstall` 可停止并移除服务，项目、工作台配置和已保存连接会保留。
 
-连入公司网络后，在浏览器打开 `http://10.20.30.40:8765`。内网 HTTP 使用明文连接。HTTPS 直连可在初始化时指定 `--origin https://dev.example:8765 --cert /path/to/fullchain.pem --key /path/to/privkey.pem`；已有 HTTPS 网关时指定 `--host 127.0.0.1 --port 8765 --origin https://dev.example`，并让网关保留 Host、Origin 和 WebSocket 升级。首次初始化后可用 `serve` 的对应参数临时覆盖访问地址。
+连入公司网络后，在浏览器打开 `http://开发机IP:8765` 或 `http://开发机主机名:8765`。首次设置链接仅在开发机本地使用。内网 HTTP 使用明文连接。HTTPS 直连可在初始化时指定 `--origin https://dev.example:8765 --cert /path/to/fullchain.pem --key /path/to/privkey.pem`；已有 HTTPS 网关时指定 `--host 127.0.0.1 --port 8765 --origin https://dev.example`，并让网关保留 Host、Origin 和 WebSocket 升级。首次初始化后可用 `serve` 的对应参数临时覆盖访问地址。
 
 ### 在 IDE 中工作
 
