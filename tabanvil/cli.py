@@ -21,12 +21,12 @@ def loopback(host):
         return False
 
 
-def canonical_origin(value):
+def canonical_origin(value, *, allow_http=False):
     parsed = urlsplit(value)
     if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None
             or parsed.path not in {"", "/"} or parsed.query or parsed.fragment):
         raise ValueError("--origin 需要完整的 http(s) 地址，仅包含域名和可选端口")
-    if parsed.scheme == "http" and not loopback(parsed.hostname):
+    if parsed.scheme == "http" and not loopback(parsed.hostname) and not allow_http:
         raise ValueError("远程访问需要 HTTPS 地址")
     host = parsed.hostname
     if ":" in host:
@@ -55,6 +55,8 @@ def main():
     serve.add_argument("--origin", default=os.getenv("TABANVIL_ORIGIN"))
     serve.add_argument("--cert", default=os.getenv("TABANVIL_CERT"))
     serve.add_argument("--key", default=os.getenv("TABANVIL_KEY"))
+    serve.add_argument("--allow-http", action="store_true", default=os.getenv("TABANVIL_ALLOW_HTTP") == "1",
+                       help="允许通过指定的 HTTP 地址从远程访问工作台")
     args = parser.parse_args()
     os.umask(0o077)
     try:
@@ -90,8 +92,11 @@ def main():
         if bool(args.cert) != bool(args.key):
             raise ValueError("--cert 和 --key 需要一起指定")
         if not loopback(args.host) and not args.cert:
-            raise ValueError("远程监听需要指定证书，使用反向代理时请监听回环地址")
-        origin = canonical_origin(args.origin or f"http://127.0.0.1:{args.port}")
+            if not args.allow_http:
+                raise ValueError("远程监听需要指定证书，或使用 --allow-http 显式启用 HTTP")
+            if not args.origin or urlsplit(args.origin).scheme != "http":
+                raise ValueError("远程 HTTP 监听需要用 --origin 指定浏览器访问的 http:// 地址")
+        origin = canonical_origin(args.origin or f"http://127.0.0.1:{args.port}", allow_http=args.allow_http)
         if args.cert and not origin.startswith("https://"):
             raise ValueError("指定证书时请设置 --origin https://域名:端口")
         uvicorn.run(create_app(store, origin), host=args.host, port=args.port, ssl_certfile=args.cert,

@@ -34,6 +34,19 @@ tabanvil serve
 
 ### 连接公司网络后访问
 
+#### 内网 IP 直连 HTTP
+
+在开发机上将示例 IP 换成实际的内网 IP，显式开启远程 HTTP：
+
+```sh
+tabanvil serve --allow-http --host 10.20.30.40 --port 8765 \
+  --origin http://10.20.30.40:8765
+```
+
+连入公司网络后，在浏览器打开 `http://10.20.30.40:8765`。HTTP 会明文传输登录密码、会话 Cookie 和代码，适用于可接受这种传输方式的可信链路。通过普通内网 IP 使用 HTTP 时，浏览器会限制需要安全上下文的功能，例如依赖 Service Worker 的 IDE 扩展视图。
+
+#### HTTPS 直连或网关转发
+
 将内网域名解析到开发机，使用浏览器信任的对应证书。以下示例中，用户在公司网络内打开 `https://dev.company.example:8765`：
 
 ```sh
@@ -89,6 +102,15 @@ TABANVIL_ORIGIN=https://dev.company.example
 ```
 
 从 wheel 安装时，服务模板位于当前 Python 环境的 share/tabanvil/tabanvil.service，可用其绝对路径替换下方 deploy/tabanvil.service。以上配置供本机 HTTPS 网关转发。直接提供 HTTPS 时，另外配置 `TABANVIL_HOST`、`TABANVIL_PORT`、`TABANVIL_CERT` 和 `TABANVIL_KEY`。服务的 PATH 应包含项目使用的 Git、语言服务和提交钩子依赖。
+
+内网 HTTP 直连时，将 `service.env` 的监听地址和访问地址设置为开发机实际 IP：
+
+```ini
+TABANVIL_ALLOW_HTTP=1
+TABANVIL_HOST=10.20.30.40
+TABANVIL_PORT=8765
+TABANVIL_ORIGIN=http://10.20.30.40:8765
+```
 
 ```sh
 install -Dm644 deploy/tabanvil.service ~/.config/systemd/user/tabanvil.service

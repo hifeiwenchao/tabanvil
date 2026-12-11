@@ -62,3 +62,16 @@ def test_init_rejects_password_too_long_for_login(tmp_path):
     store = Store(tmp_path / "cfg", tmp_path / "data")
     with pytest.raises(ValueError, match="1024"):
         store.initialize("a" * 1025, [tmp_path])
+
+
+def test_remote_http_requires_opt_in_and_preserves_origin_check(tmp_path):
+    origin = "http://10.20.30.40:8765"
+    assert canonical_origin(origin, allow_http=True) == origin
+    store = Store(tmp_path / "cfg", tmp_path / "data")
+    store.initialize("fixture-password", [tmp_path])
+    with TestClient(create_app(store, origin), base_url=origin) as client:
+        login = client.post("/api/login", json={"password": "fixture-password"}, headers={"origin": origin})
+        assert login.is_success
+        assert "secure" not in login.headers["set-cookie"].lower()
+        assert client.get("/api/workspaces").is_success
+        assert client.post("/api/logout", headers={"origin": "http://other.internal"}).status_code == 403
