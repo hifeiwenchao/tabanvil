@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
@@ -43,6 +43,10 @@ try {
   const workspaceDir = path.join(dir, '开发 workspace');
   await mkdir(workspaceDir);
   const workspace = await realpath(workspaceDir);
+  if (os === 'macos') {
+    await writeFile(path.join(workspace, 'edit.txt'), 'original text');
+    await writeFile(path.join(workspace, 'search.txt'), 'tabanvil-search-smoke-result');
+  }
   const password = 'smoke-password-only';
   child = spawn(command, [...prefix, 'serve'], { env, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });
   for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { logs = (logs + data).slice(-8000); });
@@ -142,6 +146,7 @@ try {
       await page.getByRole('tab', { name: /Tabanvil/i }).click({ timeout: 45000 });
       await page.getByText('新建数据库连接', { exact: true }).waitFor({ timeout: 45000 });
       await page.getByRole('treeitem', { name: new RegExp(path.basename(workspace)) }).first().waitFor();
+      if (os === 'macos') await checkMacEditor(page, workspace);
       assert.ok(activeSockets.size, 'Editor did not establish a WebSocket');
       const openSockets = [...activeSockets];
       const logoutPage = await context.newPage();
@@ -204,4 +209,49 @@ try {
     } catch { /* A failed launch may already have exited. */ }
   }
   await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+async function checkMacEditor(page, workspace) {
+  await page.getByRole('tab', { name: /Explorer/ }).click();
+  await page.getByRole('treeitem', { name: /edit.txt/ }).dblclick();
+  const content = page.locator('.editor-instance .view-lines').first();
+  await content.click();
+  await page.keyboard.press('Meta+A');
+  await page.keyboard.insertText('saved through the browser');
+  await page.keyboard.press('Meta+S');
+  await waitForFile('edit.txt', 'saved through the browser');
+
+  // search.txt is unopened, so matches must come from the workspace search provider.
+  await page.getByRole('tab', { name: /^Search/ }).click();
+  const search = page.locator('.search-view textarea').first();
+  await search.fill('tabanvil-search-smoke-result');
+  await search.press('Enter');
+  await page.getByRole('treeitem', { name: /search.txt/i }).first().waitFor();
+
+  await page.keyboard.press('F1');
+  const palette = page.locator('.quick-input-widget input');
+  await palette.fill('>Terminal: Create New Terminal');
+  await page.locator('.quick-input-list .monaco-list-row').filter({hasText: 'Terminal: Create New Terminal'}).first().click();
+  const terminal = page.locator('.terminal-outer-container .xterm-helper-textarea').first();
+  await terminal.waitFor({state:'attached'});
+  const trust = page.getByRole('button', { name: /Trust Workspace|Trust Folder|Trust and Continue|Trust the authors/i }).first();
+  if (await trust.waitFor({timeout:4000}).then(() => true, () => false)) await trust.click();
+  await delay(750);
+  await terminal.focus();
+  const output = path.join(workspace, 'terminal-smoke.txt').replaceAll("'", "'\\''");
+  await page.keyboard.type("echo tabanvil-pty-ready > '" + output + "'", { delay: 8 });
+  await page.keyboard.press('Enter');
+  await waitForFile('terminal-smoke.txt', 'tabanvil-pty-ready');
+
+  async function waitForFile(name, expected) {
+    const until = Date.now() + 15000;
+    for (;;) {
+      const text = await readFile(path.join(workspace, name), 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (text?.trim() === expected) return;
+      if (Date.now() >= until) throw new Error('Editor did not write expected contents to ' + name);
+      await delay(100);
+    }
+  }
 }
