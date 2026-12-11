@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -81,9 +81,10 @@ try {
     const { createRequire } = await import('node:module');
     const { chromium } = createRequire(path.resolve(process.env.TABANVIL_TEST_BROWSER, 'package.json'))('playwright-core');
     const browser = await chromium.launch({ channel: 'chrome', headless: true });
+    let page;
     try {
       const context = await browser.newContext();
-      const page = await context.newPage();
+      page = await context.newPage();
       const activeSockets = new Set();
       page.on('websocket', socket => {
         activeSockets.add(socket);
@@ -109,6 +110,17 @@ try {
         if (Date.now() > until) throw new Error('Logged-out editor still has an active WebSocket');
         await delay(100);
       }
+    } catch (error) {
+      const visible = await page?.locator('body').innerText({timeout: 2000}).catch(() => '');
+      const logRoot = path.join(env.TABANVIL_DATA_DIR, 'editor', 'logs');
+      const files = await readdir(logRoot, { recursive: true }).catch(() => []);
+      const details = [];
+      for (const file of files.filter(name => /(?:remoteagent|exthost)\.log$/i.test(name))) {
+        const content = await readFile(path.join(logRoot, file), 'utf8').catch(() => '');
+        details.push(file + '\n' + content.slice(-3000));
+      }
+      const detail = [visible?.slice(-1800), logs.slice(-2500), ...details].filter(Boolean).join('\n');
+      throw new Error(String(error) + '\n' + detail.replace(/[a-f\d]{32,}/gi, '[redacted]'));
     } finally {
       await browser.close();
     }

@@ -13,7 +13,7 @@ index 8d2625f..3ab1c8d 100644
    const updater = new UpdateProvider("https://api.github.com/repos/coder/code-server/releases/latest", settings)
  
 diff --git a/src/node/socket.ts b/src/node/socket.ts
-index 7ce2068..e773410 100644
+index 7ce2068..52041a9 100644
 --- a/src/node/socket.ts
 +++ b/src/node/socket.ts
 @@ -1,10 +1,10 @@
@@ -28,18 +28,16 @@ index 7ce2068..e773410 100644
  import { canConnect, paths } from "./util"
  
  /**
-@@ -13,7 +13,9 @@ import { canConnect, paths } from "./util"
+@@ -13,7 +13,7 @@ import { canConnect, paths } from "./util"
   */
  export class SocketProxyProvider {
    private readonly onProxyConnect = new Emitter<net.Socket>()
 -  private proxyPipe = path.join(paths.runtime, "tls-proxy")
-+  private proxyPipe = process.platform === "win32"
-+    ? "\\\\.\\pipe\\tabanvil-" + randomUUID()
-+    : path.join(paths.runtime, "ws-" + process.pid)
++  private proxyPipe = path.join(paths.runtime, "ws-" + process.pid)
    private _proxyServer?: Promise<net.Server>
    private readonly proxyTimeout = 5000
  
-@@ -35,14 +37,13 @@ export class SocketProxyProvider {
+@@ -35,15 +35,15 @@ export class SocketProxyProvider {
    public async createProxy(socket: tls.TLSSocket | net.Socket): Promise<net.Socket>
    public async createProxy(socket: stream.Duplex): Promise<stream.Duplex>
    public async createProxy(socket: tls.TLSSocket | net.Socket | stream.Duplex): Promise<net.Socket | stream.Duplex> {
@@ -49,19 +47,54 @@ index 7ce2068..e773410 100644
 +    // Keep the browser connection here when Code OSS transfers its socket to an extension host.
 +    // Revoking the tabanvil session can then close every associated WebSocket immediately.
  
-     await this.startProxyServer()
+-    await this.startProxyServer()
++    const address = (await this.startProxyServer()).address()
++    if (!address) throw new Error("Socket proxy is not listening")
  
      return new Promise((resolve, reject) => {
 -      const id = generateUuid()
+-      const proxy = net.connect(this.proxyPipe)
 +      const id = randomUUID()
-       const proxy = net.connect(this.proxyPipe)
++      const proxy = typeof address === "string" ? net.connect(address) : net.connect(address.port, "127.0.0.1")
        proxy.once("connect", () => proxy.write(id))
  
-@@ -79,6 +80,7 @@ export class SocketProxyProvider {
-       this._proxyServer = this.findFreeSocketPath(this.proxyPipe)
-         .then((pipe) => {
-           this.proxyPipe = pipe
-+          if (process.platform === "win32") return
-           return Promise.all([
-             fs.mkdir(path.dirname(this.proxyPipe), { recursive: true }),
-             fs.rm(this.proxyPipe, { force: true, recursive: true }),
+       const timeout = setTimeout(() => {
+@@ -76,21 +76,24 @@ export class SocketProxyProvider {
+ 
+   private async startProxyServer(): Promise<net.Server> {
+     if (!this._proxyServer) {
+-      this._proxyServer = this.findFreeSocketPath(this.proxyPipe)
+-        .then((pipe) => {
+-          this.proxyPipe = pipe
+-          return Promise.all([
+-            fs.mkdir(path.dirname(this.proxyPipe), { recursive: true }),
+-            fs.rm(this.proxyPipe, { force: true, recursive: true }),
+-          ])
+-        })
+-        .then(() => {
+-          return new Promise((resolve) => {
+-            const proxyServer = net.createServer((p) => this.onProxyConnect.emit(p))
+-            proxyServer.once("listening", () => resolve(proxyServer))
+-            proxyServer.listen(this.proxyPipe)
+-          })
++      this._proxyServer = (async () => {
++        let options: net.ListenOptions
++        if (process.platform === "win32") {
++          // Code OSS transfers the accepted handle to its extension host. Windows
++          // child processes support TCP socket transfer, but not named pipe transfer.
++          options = { host: "127.0.0.1", port: 0 }
++        } else {
++          this.proxyPipe = await this.findFreeSocketPath(this.proxyPipe)
++          await fs.mkdir(path.dirname(this.proxyPipe), { recursive: true })
++          await fs.rm(this.proxyPipe, { force: true })
++          options = { path: this.proxyPipe }
++        }
++        return new Promise<net.Server>((resolve, reject) => {
++          const server = net.createServer((p) => this.onProxyConnect.emit(p))
++          server.once("error", reject)
++          server.listen(options, () => resolve(server))
+         })
++      })()
+     }
+     return this._proxyServer
+   }
