@@ -40,15 +40,15 @@ function doctor(state:State,root:string) {
 async function main() {
   process.umask(0o077);
   const {values,positionals}=parseArgs({options:{
-    help:{type:"boolean"},workspace:{type:"string"},origin:{type:"string"},host:{type:"string"},port:{type:"string"},
+    help:{type:"boolean"},managed:{type:"boolean"},workspace:{type:"string"},origin:{type:"string"},host:{type:"string"},port:{type:"string"},
     cert:{type:"string"},key:{type:"string"},"allow-http":{type:"boolean"},"password-stdin":{type:"boolean"}
   },allowPositionals:true});
   const command=positionals[0] || "serve";
   if(values.help){
-    console.log("tabanvil [serve | init | add | doctor | service]\ninit --workspace PATH [--password-stdin]\nserve/init [--origin URL] [--host IP] [--port PORT] [--allow-http] [--cert FILE --key FILE]\nadd PATH\nLinux: service install | uninstall"); return;
+    console.log("tabanvil [serve | init | add | doctor | service]\ninit --workspace PATH [--password-stdin]\nserve/init [--origin URL] [--host IP] [--port PORT] [--allow-http] [--cert FILE --key FILE]\nadd PATH\nservice install | status | uninstall"); return;
   }
   const root=resolve(__dirname,"..");
-  if(command==="service"){manageService(positionals[1],root);return;}
+  if(command==="service"){await manageService(positionals[1],root);return;}
   const state=new State();
   const input={origin:values.origin,host:values.host,port:values.port,cert:values.cert,key:values.key,allowHttp:values["allow-http"]};
   try {
@@ -66,7 +66,11 @@ async function main() {
       console.log("已登记 "+path);return;
     }
     if(command!=="serve") throw new Error("未知命令："+command);
-    if(!state.settings()) await firstRun(state);
+    process.env.TABANVIL_MANAGED = values.managed ? "1" : "0";
+    if (!state.settings()) {
+      if (values.managed) throw new Error("后台服务的配置尚未初始化");
+      if (await firstRun(state, () => manageService("install", root))) return;
+    }
     const previous=state.settings()!;
     const settings=Object.values(input).some(v=>v!==undefined)?settingsFrom(input,previous):previous;
     const cfg=join(state.paths.config,"editor.yaml");

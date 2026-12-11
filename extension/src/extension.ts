@@ -7,7 +7,7 @@ import {Databases, DbItem, Workspaces} from './views';
 export function activate(context: vscode.ExtensionContext) {
   const spaces = new Workspaces();
   const databases = new Databases();
-  const queries = new Queries();
+  const queries = new Queries(context.workspaceState);
   context.subscriptions.push(spaces.changed, databases.changed, queries,
     vscode.window.registerTreeDataProvider('tabanvil.workspaces',spaces),
     vscode.window.registerTreeDataProvider('tabanvil.databases',databases));
@@ -56,6 +56,7 @@ export function activate(context: vscode.ExtensionContext) {
   command('inspectKey',(item: DbItem) => queries.inspectKey(item));
   command('query',(item: DbItem) => queries.open(item));
   command('run',() => queries.execute());
+  command('chooseAndRun',() => queries.execute(true));
   command('logout',async () => {
     const origin = process.env.TABANVIL_PUBLIC_ORIGIN;
     if (!origin) throw new Error('工作台访问地址未设置');

@@ -11,7 +11,7 @@ export class Queries implements vscode.Disposable {
   private run = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   private subscriptions: vscode.Disposable[];
 
-  constructor() {
+  constructor(private readonly workspaceState: vscode.Memento) {
     this.run.command = 'tabanvil.run';
     this.run.name = 'Tabanvil SQL 执行目标';
     this.subscriptions = [
@@ -26,13 +26,37 @@ export class Queries implements vscode.Disposable {
         this.status();
       }),
     ];
+    this.status();
   }
   dispose() { this.subscriptions.forEach(d => d.dispose()); }
+  private stateKey(document: vscode.TextDocument) {
+    // A project file can be reopened after the extension host has restarted.
+    // Scratch queries and files outside this workspace stay in memory.
+    if (!document.isUntitled && vscode.workspace.getWorkspaceFolder(document.uri)) {
+      return 'tabanvil.sqlTarget.' + document.uri.toString();
+    }
+  }
+
+  private binding(document: vscode.TextDocument) {
+    const key = this.stateKey(document);
+    return key ? this.workspaceState.get<Binding>(key) : this.bindings.get(document.uri.toString());
+  }
+
+  private async remember(document: vscode.TextDocument, binding?: Binding) {
+    const key = this.stateKey(document);
+    if (key) await this.workspaceState.update(key, binding);
+    else if (binding) this.bindings.set(document.uri.toString(), binding);
+    else this.bindings.delete(document.uri.toString());
+    this.status();
+  }
+
   private status() {
-    const uri = vscode.window.activeTextEditor?.document.uri.toString();
-    const binding = uri && this.bindings.get(uri);
-    if (!binding) { this.run.hide(); return; }
-    this.run.text = '$(play) 执行 SQL · ' + target(binding.connection,binding.database).replace(/\$\(/g,'\\$(');
+    const document = vscode.window.activeTextEditor?.document;
+    if (document?.languageId !== 'sql') { this.run.hide(); return; }
+    const binding = this.binding(document);
+    this.run.text = binding
+      ? '$(play) 执行 SQL · ' + target(binding.connection,binding.database).replace(/\$\(/g,'\\$(')
+      : '$(database) 选择连接并执行 SQL';
     this.run.tooltip = '执行当前选择的 SQL 或整篇查询';
     this.run.show();
   }
@@ -49,29 +73,58 @@ export class Queries implements vscode.Disposable {
     const table = item.kind === 'table' ? String(item.label) : undefined;
     const content = table ? 'SELECT * FROM ' + String.fromCharCode(96) + table.replaceAll(String.fromCharCode(96), String.fromCharCode(96,96)) + String.fromCharCode(96) + ' LIMIT 100;' : '';
     const doc = await vscode.workspace.openTextDocument({language:'sql',content});
-    this.bindings.set(doc.uri.toString(), {connection:c,database});
+    await this.remember(doc, {connection:c,database});
     await vscode.window.showTextDocument(doc,{preview:false});
     this.status();
   }
 
-  async execute() {
+  private async chooseTarget() {
+    const connections = (await api<Connection[]>('/api/connections')).filter(c => c.kind === 'mysql');
+    if (!connections.length) throw new Error('请先在数据库侧栏添加 MySQL 连接');
+    const choice = await vscode.window.showQuickPick(connections.map(connection => ({
+      label: connection.name, description: target(connection, connection.database), connection,
+    })), {title:'选择执行 SQL 的连接', matchOnDescription:true});
+    if (!choice) return;
+    const connection = choice.connection;
+    const {items} = await api<{items:string[]}>(connectionUrl(connection.id) + '/mysql/databases');
+    const databases = [...new Set([connection.database, ...items].filter(Boolean))];
+    if (!databases.length) throw new Error('此连接没有可选数据库，请检查账号权限');
+    const database = await vscode.window.showQuickPick(databases, {
+      title: '选择数据库并执行 SQL · ' + target(connection, ''),
+    });
+    if (database) return {connection, database};
+  }
+
+  async execute(choose = false) {
     const editor = vscode.window.activeTextEditor;
-    const uri = editor?.document.uri.toString();
-    const binding = uri && this.bindings.get(uri);
-    if (!editor || !uri || !binding) throw new Error('请从数据库侧栏打开 SQL 查询');
-    const sql = editor.document.getText(editor.selection.isEmpty ? undefined : editor.selection).trim();
+    if (!editor || editor.document.languageId !== 'sql') throw new Error('请打开要执行的 SQL 文件');
+    const document = editor.document;
+    const uri = document.uri.toString();
+    const version = document.version;
+    const sql = document.getText(editor.selection.isEmpty ? undefined : editor.selection).trim();
     if (!sql) throw new Error('请输入 SQL');
     if (this.activeRuns.has(uri)) return;
     this.activeRuns.add(uri);
     try {
+      let binding = this.binding(document);
+      if (choose || !binding) {
+        binding = await this.chooseTarget();
+        if (!binding) return;
+        await this.remember(document, binding);
+      }
       const current = (await api<Connection[]>('/api/connections')).find(c => c.id === binding.connection.id);
-      if (!current || current.kind !== 'mysql') throw new Error('连接已删除或类型已更改，请重新打开查询');
+      if (!current || current.kind !== 'mysql') {
+        await this.remember(document);
+        throw new Error('原连接已删除或类型已更改，请重新选择 SQL 执行目标');
+      }
       if (current.host !== binding.connection.host || current.port !== binding.connection.port ||
           current.environment !== binding.connection.environment || current.username !== binding.connection.username ||
           current.tls !== binding.connection.tls) {
-        binding.connection = current;
-        this.status();
+        await this.remember(document, {connection:current, database:binding.database});
         throw new Error('连接目标已更改，请核对状态栏后重新执行');
+      }
+      if (document.isClosed || vscode.window.activeTextEditor !== editor || document.version !== version) {
+        throw new Error('SQL 编辑器已切换或内容已改变，请核对查询后重新执行');
       }
       const result = await api<QueryResult>(connectionUrl(current.id) + '/mysql/query','POST',{database:binding.database, sql});
       const header = target(current,binding.database);

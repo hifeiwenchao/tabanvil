@@ -19,7 +19,8 @@
   "main": "./out/extension.js",
   "activationEvents": [
     "onView:tabanvil.workspaces",
-    "onView:tabanvil.databases"
+    "onView:tabanvil.databases",
+    "onLanguage:sql"
   ],
   "contributes": {
     "viewsContainers": {
@@ -132,6 +133,12 @@
         "icon": "$(play)"
       },
       {
+        "command": "tabanvil.chooseAndRun",
+        "title": "选择连接并执行 SQL",
+        "category": "Tabanvil",
+        "icon": "$(database)"
+      },
+      {
         "command": "tabanvil.logout",
         "title": "退出登录",
         "category": "Tabanvil",
@@ -221,6 +228,21 @@
         {
           "command": "tabanvil.query",
           "when": "false"
+        },
+        {
+          "command": "tabanvil.run",
+          "when": "editorLangId == sql"
+        },
+        {
+          "command": "tabanvil.chooseAndRun",
+          "when": "editorLangId == sql"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "tabanvil.chooseAndRun",
+          "when": "resourceLangId == sql",
+          "group": "navigation@10"
         }
       ]
     }

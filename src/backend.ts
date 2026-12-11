@@ -6,6 +6,8 @@ import { mountConnections } from "./connections";
 import { listWorkspaces } from "./workspaces";
 import { localTarget, loginPage, page } from "./pages";
 
+import {serviceProof} from "./service-health";
+
 const COOKIE = "tabanvil_session";
 function cookie(req: Request) {
   return (req.headers.cookie || "").split(/;\s*/).find(s=>s.startsWith(COOKIE+"="))?.slice(COOKIE.length+1) || "";
@@ -79,7 +81,14 @@ export async function install(app: Express, ws: Express) {
     }
     next();
   });
-  app.get("/tabanvil/login",(req,res)=>res.send(loginPage(localTarget(req.query.next,origin))));
+  const probeKey = state.key();
+  app.get("/tabanvil/login",(req,res)=>{
+    const challenge = req.get("X-Tabanvil-Challenge");
+    if (process.env.TABANVIL_MANAGED === "1" && challenge && /^[0-9a-f]{32}$/.test(challenge)) {
+      res.set("X-Tabanvil-Proof", serviceProof(probeKey, challenge));
+    }
+    res.send(loginPage(localTarget(req.query.next,origin)));
+  });
   let failures:number[]=[];
   let verifying=false;
   app.post("/tabanvil/login",express.urlencoded({extended:false,limit:"8kb"}),async(req,res,next)=>{
