@@ -78,7 +78,7 @@ async function main() {
     process.env.TABANVIL_AUTO_ORIGIN = settings.autoOrigin ? "1" : "0";
     process.env.TABANVIL_PUBLIC_ORIGIN=settings.origin;
     const entry=join(root,"out/node/entry.js");
-    const args=["--config",cfg,"--auth","none","--host",settings.host,"--port",String(settings.port),"--user-data-dir",join(state.paths.data,"editor"),"--extensions-dir",join(state.paths.data,"extensions"),"--disable-proxy","--disable-telemetry","--disable-update-check","--app-name","tabanvil"];
+    const args=["--config",cfg,"--auth","none","--vscode-option","auth=password","--host",settings.host,"--port",String(settings.port),"--user-data-dir",join(state.paths.data,"editor"),"--extensions-dir",join(state.paths.data,"extensions"),"--disable-proxy","--disable-telemetry","--disable-update-check","--app-name","tabanvil"];
     if(process.platform==="win32") args.push("--session-socket","\\\\.\\pipe\\tabanvil-"+randomBytes(20).toString("hex"));
     if(settings.cert) args.push("--cert",settings.cert,"--cert-key",settings.key!);
     const recent=state.db.prepare("SELECT path FROM workspaces ORDER BY opened DESC,path LIMIT 1").get();

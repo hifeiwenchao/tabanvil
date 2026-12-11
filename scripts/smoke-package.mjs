@@ -145,7 +145,8 @@ try {
       assert.ok(activeSockets.size, 'Editor did not establish a WebSocket');
       const openSockets = [...activeSockets];
       const logoutPage = await context.newPage();
-      await logoutPage.goto(browserOrigin + '/tabanvil/logout');
+      await logoutPage.goto(browserOrigin + '/logout');
+      await logoutPage.waitForURL(browserOrigin + '/tabanvil/logout');
       await logoutPage.getByRole('button', { name: '退出登录' }).click();
       await logoutPage.waitForURL(browserOrigin + '/tabanvil/login');
       assert.equal((await context.request.get(browserOrigin + '/api/workspaces')).status(), 401);

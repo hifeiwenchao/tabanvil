@@ -57,9 +57,5 @@ export function activate(context: vscode.ExtensionContext) {
   command('query',(item: DbItem) => queries.open(item));
   command('run',() => queries.execute());
   command('chooseAndRun',() => queries.execute(true));
-  command('logout',async () => {
-    const origin = process.env.TABANVIL_PUBLIC_ORIGIN;
-    if (!origin) throw new Error('工作台访问地址未设置');
-    await vscode.env.openExternal(vscode.Uri.parse(new URL('/tabanvil/logout',origin).href));
-  });
+  command('logout', () => vscode.commands.executeCommand('code-server.logout'));
 }

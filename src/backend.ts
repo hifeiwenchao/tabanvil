@@ -117,6 +117,7 @@ export async function install(app: Express, ws: Express) {
       res.redirect(303,target);
     }catch(error){next(error);}finally{verifying=false;}
   });
+  app.get("/logout",(_req,res)=>res.redirect(303,"/tabanvil/logout"));
   app.get("/tabanvil/logout",(_req,res)=>res.send(page("退出工作台",'<form method="post"><button>退出登录</button></form>')));
   app.post("/tabanvil/logout",(req,res)=>{
     const token=cookie(req);
