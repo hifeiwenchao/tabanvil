@@ -8,7 +8,11 @@ const {rememberWorkspace,recentWorkspace,listWorkspaces,cachedGitStatus} = requi
 
 test('切换到未登记目录后可恢复，目录移动后回到上一个项目', async t=>{
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'tabanvil-project-')));
-  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  let restarted;
+  t.after(()=>{
+    restarted?.db.close();
+    fs.rmSync(root,{recursive:true,force:true});
+  });
   const dirs={data:path.join(root,'data'),config:path.join(root,'config')};
   const a=path.join(root,'a'), b=path.join(root,'b');
   fs.mkdirSync(a); fs.mkdirSync(b);
@@ -18,8 +22,7 @@ test('切换到未登记目录后可恢复，目录移动后回到上一个项�
   rememberWorkspace(state,path.join(root,'missing'));
   state.db.close();
 
-  const restarted=new State(dirs);
-  t.after(()=>restarted.db.close());
+  restarted=new State(dirs);
   assert.equal(recentWorkspace(restarted),b);
   const pending=cachedGitStatus(b);
   assert.equal(cachedGitStatus(b),pending);

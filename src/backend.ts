@@ -103,10 +103,11 @@ export async function install(app: Express, ws: Express) {
     next();
   });
   const probeKey = state.key();
+  const probeScope = process.env.TABANVIL_MANAGED === "1" ? "managed" : process.env.TABANVIL_SETUP_INSTANCE;
   app.get("/tabanvil/login",(req,res)=>{
     const challenge = req.get("X-Tabanvil-Challenge");
-    if (process.env.TABANVIL_MANAGED === "1" && challenge && /^[0-9a-f]{32}$/.test(challenge)) {
-      res.set("X-Tabanvil-Proof", serviceProof(probeKey, challenge));
+    if (probeScope && challenge && /^[0-9a-f]{32}$/.test(challenge)) {
+      res.set("X-Tabanvil-Proof", serviceProof(probeKey, challenge, probeScope));
     }
     res.send(loginPage(localTarget(req.query.next,res.locals.browserOrigin)));
   });

@@ -25,8 +25,8 @@ let removeService = false;
 let child;
 let browser;
 let logs = '';
-function startForeground() {
-  const proc = spawn(command, [...prefix, 'serve'], { env, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });
+function startForeground(args = []) {
+  const proc = spawn(command, [...prefix, 'serve', ...args], { env, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });
   for (const stream of [proc.stdout, proc.stderr]) stream.on('data', data => { logs = (logs + data).slice(-8000); });
   return proc;
 }
@@ -48,7 +48,7 @@ try {
   const localhost = 'http://localhost:' + port;
   const lan = Object.values(networkInterfaces()).flat().find(address => address?.family === 'IPv4' && !address.internal);
   const browserOrigin = lan ? 'http://' + lan.address + ':' + port : localhost;
-  await new Promise(resolve => socket.close(resolve));
+  socket.unref();
   const workspaceDir = path.join(dir, '开发 workspace');
   await mkdir(workspaceDir);
   const workspace = await realpath(workspaceDir);
@@ -57,13 +57,23 @@ try {
     await writeFile(path.join(workspace, 'search.txt'), 'tabanvil-search-smoke-result');
   }
   const password = '123456';
-  child = startForeground();
+  child = startForeground(['--port', String(port)]);
   const deadline = Date.now() + 60000;
   while (!logs.match(/http:\/\/127\.0\.0\.1:\d+\/setup\/[a-f0-9]{64}/)) {
     if (Date.now() > deadline || child.exitCode !== null) throw new Error('First-run setup did not start');
     await delay(200);
   }
   const setupURL = logs.match(/http:\/\/127\.0\.0\.1:\d+\/setup\/[a-f0-9]{64}/)[0];
+  try {
+    const initial = await (await fetch(setupURL)).text();
+    assert.match(initial, new RegExp('name="port"[^>]*value="' + port + '"'));
+    const busy = await fetch(setupURL, {method:'POST', headers:{Origin:new URL(setupURL).origin},
+      body:new URLSearchParams({folder:workspace,password,port:String(port)})});
+    assert.ok(busy.status >= 400, 'Setup must reject the occupied port');
+    assert.match(await busy.text(), /占用/);
+  } finally {
+    await new Promise(resolve => socket.close(resolve));
+  }
   if (background) removeService = true;
   let message;
   if (process.env.TABANVIL_TEST_BROWSER) {

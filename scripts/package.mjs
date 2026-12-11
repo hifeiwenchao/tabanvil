@@ -129,7 +129,7 @@ try {
   if (os === 'windows') {
     await writeFile(path.join(bin, 'tabanvil.cmd'), '@echo off\r\n"%~dp0..\\lib\\node.exe" "%~dp0..\\app\\cli.cjs" %*\r\n');
   } else {
-    await writeFile(path.join(bin, 'tabanvil'), '#!/bin/sh\nset -eu\nbase=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)\nexec "$base/lib/node" "$base/app/cli.cjs" "$@"\n');
+    await cp(path.join(root, 'deploy/tabanvil.sh'), path.join(bin, 'tabanvil'));
     await chmod(path.join(bin, 'tabanvil'), 0o755);
   }
   const archive = path.join(tmp, name + '.tar.gz');

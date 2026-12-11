@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 type Action = "install" | "status" | "uninstall";
 type Paths = { config: string; data: string };
@@ -28,6 +28,18 @@ function recentError(log: string) {
     const errors = buffer.toString(encoding).split(/\r?\n/).filter(line => /error|failed|EADDRINUSE|拒绝|失败/i.test(line));
     return errors.length ? "\n" + errors.at(-1)!.slice(0, 600) : "";
   } finally { closeSync(fd); }
+}
+
+export function macServiceLauncher(root: string) {
+  const bundled = join(root, "bin", "tabanvil");
+  accessSync(bundled, constants.X_OK);
+  const marker = join(root, "app", "service-launcher-path");
+  if (!existsSync(marker)) return bundled;
+  const launcher = readFileSync(marker, "utf8").replace(/\r?\n$/, "");
+  if (!isAbsolute(launcher) || realpathSync(launcher) !== realpathSync(bundled)) {
+    throw new Error("Homebrew 服务启动路径未指向当前安装：" + launcher);
+  }
+  return launcher;
 }
 
 function macService(action: Action, root: string, paths: Paths): ServiceInfo {
@@ -57,8 +69,7 @@ function macService(action: Action, root: string, paths: Paths): ServiceInfo {
     return { running: false, detail: "用户服务已移除", startup: "未注册" };
   }
   if (action === "install") {
-    const launcher = join(root, "bin", "tabanvil");
-    accessSync(launcher, constants.X_OK);
+    const launcher = macServiceLauncher(root);
     const content = `<?xml version="1.0" encoding="UTF-8"?>
 ${marker}
 <plist version="1.0"><dict>

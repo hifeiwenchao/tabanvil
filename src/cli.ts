@@ -10,6 +10,7 @@ import {State,workspacePath} from "./state";
 import {settingsFrom} from "./settings";
 import {manageService} from "./service";
 import {recentWorkspace} from "./workspaces";
+import {startSetupForeground} from "./setup-foreground";
 import {firstRun} from "./setup";
 
 async function passwordFromTerminal(){
@@ -75,7 +76,11 @@ async function main() {
     process.env.TABANVIL_MANAGED = values.managed ? "1" : "0";
     if (!state.settings()) {
       if (values.managed) throw new Error("后台服务的配置尚未初始化");
-      if (await firstRun(state, () => manageService("install", root))) return;
+      await firstRun(state, input, async (settings, background) => {
+        if (background) return manageService("install", root);
+        await startSetupForeground(__filename, settings, state.key());
+      });
+      return;
     }
     const previous=state.settings()!;
     const settings=Object.values(input).some(v=>v!==undefined)?settingsFrom(input,previous):previous;
@@ -91,6 +96,9 @@ async function main() {
     if(recent) args.push(recent);
     process.argv=[process.execPath,entry,...args];
     console.log(["监听 " + settings.host + ":" + settings.port, ...addressLines(settings)].join("\n"));
+    if (process.connected && process.env.TABANVIL_SETUP_INSTANCE) {
+      process.once("disconnect", () => process.kill(process.pid, "SIGTERM"));
+    }
     require(entry);
   } finally {state.db.close();}
 }

@@ -1,6 +1,7 @@
 import express from "express";
 import { randomBytes } from "node:crypto";
 import {spawn} from "node:child_process";
+import {createServer} from "node:net";
 import {once} from "node:events";
 import {readdir, realpath, stat} from "node:fs/promises";
 import {homedir} from "node:os";
@@ -8,7 +9,7 @@ import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import { html,page } from "./pages";
 import { accessAddresses } from "./addresses";
 import { settingsFrom } from "./settings";
-import { State, workspacePath } from "./state";
+import { State, workspacePath, type Settings } from "./state";
 
 export function openBrowser(url:string){
   if(process.env.TABANVIL_NO_BROWSER==="1") return;
@@ -115,7 +116,24 @@ document.querySelector('#use-folder').onclick = () => {
 };
 document.querySelector('#cancel').onclick = () => dialog.close();`;
 
-export async function firstRun(state:State, installService: () => Promise<string | undefined>, installRoot = resolve(__dirname,"..")) {
+async function checkPort(settings: Settings) {
+  const socket = createServer();
+  try {
+    socket.listen({host:settings.host, port:settings.port, exclusive:true});
+    await once(socket,"listening");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") throw new Error("端口 " + settings.port + " 已被占用，请更换端口后重试");
+    throw error;
+  } finally {
+    if (socket.listening) await new Promise<void>(resolve => socket.close(() => resolve()));
+  }
+}
+
+export async function firstRun(state: State, input: Parameters<typeof settingsFrom>[0],
+    start: (settings: Settings, background: boolean) => Promise<string | void>, installRoot = resolve(__dirname,"..")) {
+  const initial = settingsFrom(input);
+  let saved: {background:boolean; port:number} | undefined;
+  let submitting = false;
   const installation = await realpath(installRoot);
   const cwd = await realpath(process.cwd());
   const startedInInstall = insideInstallation(cwd, installation);
@@ -133,15 +151,17 @@ export async function firstRun(state:State, installService: () => Promise<string
     if(req.headers.host!==new URL(origin).host || req.path!=="/setup/"+secret || (req.method==="POST" && req.headers.origin!==origin)){res.sendStatus(403);return;}
     next();
   });
-  function render(nonce:string, folder = startedInInstall ? "" : cwd, port = "8765", background = false, message = "", installationSelected = false) {
+  function render(nonce:string, folder = startedInInstall ? "" : cwd, port = String(saved?.port ?? initial.port), background = false, message = "", installationSelected = false) {
+    const portInput = `<label>端口<input name="port" type="number" value="${html(port)}" min="1" max="65535" required></label>`;
+    if (saved) return page("重新启动工作台", `<form method="post"><p>项目与密码已保存。请检查端口或终端日志，然后重新启动。</p><p role="alert">${html(message)}</p>${portInput}<button>重新启动</button></form>`);
     return page("设置开发工作台",`<form method="post"><label>开发机工作目录<input name="folder" required value="${html(folder)}" data-start="${html(homedir())}"></label>
     <button type="button" id="browse">浏览开发机目录</button><p style="overflow-wrap:anywhere">所选目录：<output id="selected">${html(folder)}</output></p>
     <p id="install-notice" role="alert"${installationSelected || (startedInInstall && !folder) ? "" : " hidden"}>${startedInInstall && !folder ? "当前从 tabanvil 安装目录启动，请选择项目目录。" : "所选目录位于 tabanvil 安装目录中，请确认后再继续。"}</p>
     <input type="hidden" name="seenInstall" value="${installationSelected ? html(folder) : ""}">
     <label>工作台密码<input type="password" autocomplete="new-password" name="password" minlength="6" maxlength="1024" required></label>
-    <label>端口<input name="port" type="number" value="${html(port)}" min="1" max="65535" required></label>
+    ${portInput}
     <label><input style="width:auto" type="checkbox" name="background" value="yes"${background ? " checked" : ""}> 注册后台服务，随当前用户登录启动</label>
-    <p>工作台监听所有 IPv4 接口，可用开发机 IP 或主机名访问。HTTP 使用明文连接。</p>${message?`<p role="alert">${html(message)}</p>`:""}<button>初始化并启动</button></form>
+    <p>监听地址：${html(initial.host)}。${initial.origin.startsWith("http:") ? "HTTP 使用明文连接。" : "浏览器通过 HTTPS 访问。"}</p>${message?`<p role="alert">${html(message)}</p>`:""}<button>初始化并启动</button></form>
     <dialog id="picker" aria-labelledby="picker-title" style="max-width:min(32rem,95vw);width:100%"><h2 id="picker-title">浏览开发机目录</h2>
     <p id="current" style="overflow-wrap:anywhere"></p><button id="home">用户主目录</button><button id="parent" disabled>上一级</button>
     <label>子目录<select id="directories" size="7"></select></label><button id="enter">打开所选子目录</button><p id="browse-message" role="status"></p>
@@ -166,37 +186,34 @@ export async function firstRun(state:State, installService: () => Promise<string
   const done=new Promise<boolean>(resolveDone=>{
     app.post("/setup/:token",express.urlencoded({extended:false,limit:"32kb"}),async(req,res)=>{
       const {folder, port, background: service, seenInstall, password} = req.body || {};
-      const background = service === "yes";
-      if (typeof folder !== "string" || typeof password !== "string" || typeof port !== "string") {
-        res.status(400).send(render(res.locals.nonce, undefined, undefined, false, "请填写工作目录、密码和端口")); return;
-      }
-      try{
-        const selected = workspacePath(folder);
-        if (!isAbsolute(folder)) {
-          res.status(400).send(render(res.locals.nonce, selected, port, background, "请确认完整工作目录后提交", insideInstallation(selected, installation))); return;
-        }
-        if (insideInstallation(selected, installation) && seenInstall !== selected) {
-          res.status(400).send(render(res.locals.nonce, selected, port, background, "", true)); return;
-        }
-        const settings=settingsFrom({port});
-        const links = accessAddresses(settings).map(({label,url}) => `<p>${html(label)}：<a href="${html(url)}">${html(url)}</a></p>`).join("");
-        await state.init(password,selected,settings);
-        if (background) {
-          try {
-            const startup = await installService();
-            res.send(page("后台工作台已就绪", `<p>${html(startup || "")}</p>${links}`));
-          } catch (error) {
-            const message = error instanceof Error ? error.message : "服务注册失败";
-            console.error(message);
-            process.exitCode = 1;
-            res.status(503).send(page("配置已保存，后台服务启动失败", `<pre>${html(message)}</pre><p>处理提示的问题后，在安装目录再次运行 <code>tabanvil service install</code>。</p>`));
+      const background = saved?.background ?? (service === "yes");
+      if (submitting) { res.status(409).send(page("正在启动工作台","<p>请等待当前启动操作完成。</p>")); return; }
+      submitting = true;
+      try {
+        if (typeof port !== "string" || !/^\d+$/.test(port)) throw new Error("请输入有效端口");
+        const settings = settingsFrom({...input, port});
+        if (!saved) {
+          if (typeof folder !== "string" || typeof password !== "string") throw new Error("请填写工作目录和密码");
+          const selected = workspacePath(folder);
+          if (!isAbsolute(folder) || (insideInstallation(selected, installation) && seenInstall !== selected)) {
+            res.status(400).send(render(res.locals.nonce, selected, port, background, "请确认完整工作目录后提交", insideInstallation(selected, installation))); return;
           }
-          resolveDone(true);
-          return;
+          await checkPort(settings);
+          await state.init(password, selected, settings);
+          saved = {background,port:settings.port};
+        } else {
+          if (saved.port !== settings.port || !background) await checkPort(settings);
+          state.db.prepare("UPDATE owner SET settings=? WHERE id=1").run(JSON.stringify(settings));
+          saved.port = settings.port;
         }
-        res.send(page("工作台已配置",links));
-        resolveDone(false);
-      }catch(error){res.status(400).send(render(res.locals.nonce, folder, port, background, error instanceof Error?error.message:"设置失败"));}
+        const startup = await start(settings,background);
+        const links = accessAddresses(settings).map(({label,url}) => `<p>${html(label)}：<a href="${html(url)}">${html(url)}</a></p>`).join("");
+        res.send(page(background ? "后台工作台已就绪" : "工作台已就绪", (startup ? `<p>${html(startup)}</p>` : "") + links));
+        resolveDone(background);
+      } catch (error) {
+        res.status(saved ? 503 : 400).send(render(res.locals.nonce, typeof folder === "string" ? folder : undefined,
+          typeof port === "string" ? port : undefined, background, error instanceof Error ? error.message : "启动失败"));
+      } finally { submitting = false; }
     });
   });
   console.log("在开发机浏览器完成首次设置："+url);
