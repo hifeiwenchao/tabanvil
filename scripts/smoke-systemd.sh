@@ -46,6 +46,32 @@ systemctl --user restart "$unit"
 wait_for_login
 [[ $(systemctl --user show "$unit" --property=MainPID --value) != "$pid" ]]
 
+# Verify the installed entry point, the archive checksum and the running process after replacement.
+expected_version=$("$launcher" --version)
+[[ "$expected_version" =~ ^tabanvil\ [0-9a-f]{40} ]]
+digest=$(sha256sum "$1" | cut -d' ' -f1)
+"$launcher" upgrade "$1" --sha256 "$digest"
+[[ $("$launcher" --version) = "$expected_version" ]]
+"$launcher" service status
+
+# A listener that answers HTTP 200 without the instance signature must trigger rollback.
+target=$(basename "$1" .tar.gz)
+bad="$scratch/bad/$target"
+mkdir -p "$bad"/{bin,lib,app,out/node}
+ln "$install_dir/lib/node" "$bad/lib/node"
+cp "$install_dir/app/build.json" "$bad/app/build.json"
+printf '%s\n' '#!/bin/sh' 'exec "$(dirname "$0")/../lib/node" "$(dirname "$0")/../app/cli.cjs"' >"$bad/bin/tabanvil"
+chmod +x "$bad/bin/tabanvil"
+printf '%s\n' "require('http').createServer((_, res) => res.end('different instance')).listen($port, '127.0.0.1')" >"$bad/app/cli.cjs"
+touch "$bad/app/backend.cjs" "$bad/out/node/entry.js"
+tar czf "$scratch/bad.tar.gz" -C "$scratch/bad" "$target"
+if "$launcher" upgrade "$scratch/bad.tar.gz" >"$scratch/rollback.log" 2>&1; then
+  echo 'Expected failed readiness probe' >&2
+  exit 1
+fi
+grep -F '已恢复旧版且登录页验证通过' "$scratch/rollback.log"
+"$launcher" service status
+
 "$launcher" service uninstall
 [[ $(systemctl --user show "$unit" --property=LoadState --value) == not-found ]]
 [[ -s "$TABANVIL_CONFIG_DIR/connections.key" ]]

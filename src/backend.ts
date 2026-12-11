@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { type Socket } from "node:net";
 import { State, workspacePath } from "./state";
 import { mountConnections } from "./connections";
+import { MysqlEditorSessions } from "./drivers-mysql";
 import { cachedGitStatus, listWorkspaces, rememberWorkspace } from "./workspaces";
 import { localTarget, loginPage, page } from "./pages";
 
@@ -22,7 +23,7 @@ export function browserOrigin(host: string | undefined, publicURL: URL, autoOrig
 function cookie(req: Request) {
   return (req.headers.cookie || "").split(/;\s*/).find(s=>s.startsWith(COOKIE+"="))?.slice(COOKIE.length+1) || "";
 }
-function mountAPI(app:Express, state:State) {
+function mountAPI(app:Express, state:State, sessions:MysqlEditorSessions) {
   app.use("/api",express.json({limit:"2mb"}));
   app.get("/api/workspaces",async (_req,res,next)=>{
     try {res.json(await listWorkspaces(state));} catch(error){next(error);}
@@ -41,7 +42,7 @@ function mountAPI(app:Express, state:State) {
       res.json({path});
     } catch {res.status(400).json({detail:"请输入开发机上已有的目录路径"});}
   });
-  mountConnections(app,state.db,state.key());
+  mountConnections(app,state.db,state.key(),sessions);
   app.use("/api",(error:unknown,_req:Request,res:Response,_next:NextFunction)=>{
     res.status(400).json({detail:"请求失败，请检查连接设置或输入参数"});
   });
@@ -72,7 +73,8 @@ export async function install(app: Express, ws: Express) {
     if(auth.length!==expected.length || !timingSafeEqual(auth,expected)){res.sendStatus(401);return;}
     next();
   });
-  mountAPI(privateApp,state);
+  const sessions = new MysqlEditorSessions();
+  mountAPI(privateApp,state,sessions);
   const internal=await new Promise<import("node:http").Server>((resolve,reject)=>{
     const server=privateApp.listen(0,"127.0.0.1",()=>resolve(server));
     server.once("error",reject);
@@ -133,7 +135,7 @@ export async function install(app: Express, ws: Express) {
     state.revoke(token); disconnect(token);
     res.clearCookie(COOKIE,{path:"/"}).redirect(303,"/tabanvil/login");
   });
-  mountAPI(app,state);
+  mountAPI(app,state,sessions);
   ws.use((request:Request,_res:Response,next:NextFunction)=>{
     const req=request as Request & {ws:Socket};
     const token=cookie(req);

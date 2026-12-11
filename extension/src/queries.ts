@@ -1,14 +1,26 @@
 import * as vscode from 'vscode';
-import {api, Connection, connectionUrl, queryString, QueryResult, target} from './api';
+import {api, ApiError, Connection, connectionUrl, queryString, QueryResult, target, TransactionState} from './api';
 import {DbItem} from './views';
 import {statementAt} from './sql-statement';
 
 interface Binding {connection: Connection; database: string}
+interface EditorSession {
+  url: string;
+  state?: TransactionState;
+  uncertain?: boolean;
+}
+function sessionLabel(session?: EditorSession) {
+  if (!session) return '新会话';
+  if (session.uncertain) return '状态未知，请重新选择连接';
+  if (session.state?.transaction) return '事务中';
+  return session.state?.autocommit === false ? '自动提交已关闭' : '自动提交';
+}
 export class Queries implements vscode.Disposable {
   private bindings = new Map<string, Binding>();
   private contents = new Map<string, string>();
   private counter = 0;
   private activeRuns = new Set<string>();
+  private sessions = new Map<vscode.TextDocument, EditorSession>();
   private run = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   private subscriptions: vscode.Disposable[];
 
@@ -22,6 +34,7 @@ export class Queries implements vscode.Disposable {
       }),
       vscode.window.onDidChangeActiveTextEditor(() => this.status()),
       vscode.workspace.onDidCloseTextDocument(doc => {
+        void this.release(doc);
         this.bindings.delete(doc.uri.toString());
         this.contents.delete(doc.uri.toString());
         this.status();
@@ -29,7 +42,15 @@ export class Queries implements vscode.Disposable {
     ];
     this.status();
   }
-  dispose() { this.subscriptions.forEach(d => d.dispose()); }
+  dispose() {
+    for (const doc of this.sessions.keys()) void this.release(doc);
+    this.subscriptions.forEach(d => d.dispose());
+  }
+  private async release(doc: vscode.TextDocument) {
+    const session = this.sessions.get(doc);
+    this.sessions.delete(doc);
+    if (session) await api(session.url,'DELETE').catch(() => {});
+  }
   private stateKey(document: vscode.TextDocument) {
     // A project file can be reopened after the extension host has restarted.
     // Scratch queries and files outside this workspace stay in memory.
@@ -55,8 +76,9 @@ export class Queries implements vscode.Disposable {
     const document = vscode.window.activeTextEditor?.document;
     if (document?.languageId !== 'sql') { this.run.hide(); return; }
     const binding = this.binding(document);
+    const session = this.sessions.get(document);
     this.run.text = binding
-      ? '$(play) 执行 SQL · ' + target(binding.connection,binding.database).replace(/\$\(/g,'\\$(')
+      ? '$(play) 执行 SQL · ' + target(binding.connection,session?.state?.database ?? binding.database).replace(/\$\(/g,'\\$(') + ' · ' + sessionLabel(session)
       : '$(database) 选择连接并执行 SQL';
     this.run.tooltip = '执行选中的 SQL，未选择时执行光标所在的语句';
     this.run.show();
@@ -115,19 +137,32 @@ export class Queries implements vscode.Disposable {
     this.activeRuns.add(uri);
     try {
       let binding = this.binding(document);
+      if (binding && this.stateKey(document) && !choose && !this.sessions.has(document)) {
+        const answer = await vscode.window.showWarningMessage('此文件将使用新的 MySQL 会话。请确认要执行的语句。', {modal:true}, '建立会话并执行');
+        if (answer !== '建立会话并执行') return;
+      }
       if (choose || !binding) {
-        binding = await this.chooseTarget();
-        if (!binding) return;
+        const chosen = await this.chooseTarget();
+        if (!chosen) return;
+        const old = this.sessions.get(document);
+        if (old && (old.uncertain || !old.state?.autocommit || old.state.transaction)) {
+          const answer = await vscode.window.showWarningMessage('切换连接会结束当前 MySQL 会话并回滚尚未提交的事务。', {modal:true}, '切换连接');
+          if (answer !== '切换连接') return;
+        }
+        await this.release(document);
+        binding = chosen;
         await this.remember(document, binding);
       }
       const current = (await api<Connection[]>('/api/connections')).find(c => c.id === binding.connection.id);
       if (!current || current.kind !== 'mysql') {
+        await this.release(document);
         await this.remember(document);
         throw new Error('原连接已删除或类型已更改，请重新选择 SQL 执行目标');
       }
       if (current.host !== binding.connection.host || current.port !== binding.connection.port ||
           current.environment !== binding.connection.environment || current.username !== binding.connection.username ||
           current.tls !== binding.connection.tls) {
+        await this.release(document);
         await this.remember(document, {connection:current, database:binding.database});
         throw new Error('连接目标已更改，请核对状态栏后重新执行');
       }
@@ -135,9 +170,28 @@ export class Queries implements vscode.Disposable {
           !initialSelection.isEqual(editor.selection)) {
         throw new Error('SQL 编辑器、内容或选区已改变，请核对查询后重新执行');
       }
+      let session = this.sessions.get(document);
+      if (session?.uncertain) throw new Error('当前会话状态未知，请使用“选择连接并执行 SQL”重新连接');
+      if (!session) {
+        const base = connectionUrl(current.id) + '/mysql/sessions';
+        const {id} = await api<{id:string}>(base, 'POST', {database:binding.database});
+        session = {url:base + '/' + id};
+        this.sessions.set(document, session);
+        if (document.isClosed) { await this.release(document); return; }
+        if (vscode.window.activeTextEditor !== editor || document.version !== version || !initialSelection.isEqual(editor.selection))
+          throw new Error('SQL 编辑器、内容或选区已改变，请核对查询后重新执行');
+      }
       if (initialSelection.isEmpty) editor.selection = selection;
-      const result = await api<QueryResult>(connectionUrl(current.id) + '/mysql/query','POST',{database:binding.database, sql});
-      const header = target(current,binding.database);
+      let result: QueryResult;
+      try {
+        result = await api<QueryResult>(session.url + '/query','POST',{sql});
+        session.state = {transaction:result.transaction, autocommit:result.autocommit, database:result.database};
+      } catch (error) {
+        if (error instanceof ApiError && error.state) session.state = error.state;
+        else session.uncertain = true;
+        throw error;
+      } finally { this.status(); }
+      const header = target(current,result.database) + ' · ' + sessionLabel(session);
       const text = result.affected !== null ? '受影响行数：' + result.affected :
         ['返回 ' + result.rows.length + ' 行' + (result.truncated ? '（已截断）' : ''), '',
          result.columns.map(cell).join('\t'), ...result.rows.map(row => row.map(cell).join('\t'))].join('\n');

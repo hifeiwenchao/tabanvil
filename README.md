@@ -67,15 +67,39 @@ journalctl --user -u tabanvil.service -f
 
 在活动栏打开 tabanvil，查看最近工作空间、Git 分支及待提交文件数。点击最近项目，或浏览开发机上的其他目录并直接打开。重启工作台后默认进入最近打开的项目。项目列表先显示，Git 状态随后更新。从目录树进入项目后直接编辑原文件，使用源代码管理视图暂存和提交；其他语言可安装兼容扩展。书签登录后回到原项目。添加工作区也可运行 `bin/tabanvil add /path/to/repo`。
 
-在数据库视图添加 MySQL 或 Redis，设置地址、账号、默认库及可选 TLS。连接测试失败时，可以直接修改填错的字段再试。MySQL 查询编辑器提供执行命令，结果在编辑区显示。打开项目内已有的 .sql 文件，在编辑器选择连接和库后即可执行；工作区会记住这个文件的目标。执行命令优先使用选中的 SQL；没有选区时，只执行并选中光标所在的语句。执行前确认环境、主机和当前数据库。Redis 支持按模式逐页查找键，查看类型、TTL 和值。保存的连接可在下次登录后直接使用。
+在数据库视图添加 MySQL 或 Redis，设置地址、账号、默认库及可选 TLS。连接测试失败时，可以直接修改填错的字段再试。MySQL 查询编辑器提供执行命令，结果在编辑区显示。打开项目内已有的 .sql 文件，在编辑器选择连接和库后即可执行；工作区会记住这个文件的目标。执行命令优先使用选中的 SQL；没有选区时，只执行并选中光标所在的语句。执行前确认环境、主机和当前数据库。每个 SQL 文档使用独立的 MySQL 会话。状态栏显示事务和自动提交状态，连续执行的语句可以使用同一个事务。关闭文档或空闲 30 分钟会断开连接并回滚未提交事务，连接丢失后需核对执行结果并重新选择连接。Redis 支持按模式逐页查找键，查看类型、TTL 和值。保存的连接可在下次登录后直接使用。
 
 `bin/tabanvil doctor` 检查本地配置、内置组件、Git 身份和工作目录写入权限。
 
 在开发机上运行 `./bin/tabanvil passwd` 可重设工作台密码。按提示输入至少 6 个字符，输入时终端会隐藏密码。脚本可通过 `passwd --password-stdin` 从标准输入传入新密码。重设后所有浏览器都需要重新登录，已保存的数据库连接和项目会保留。
 
+### Linux 安装包升级
+
+运行 `tabanvil --version` 可查看应用提交号和目标平台。使用本地 tar.gz 升级正在运行的 systemd 用户服务，升级前可传入从发布方取得的 SHA-256 校验值。启动器会验证当前实例，切换程序目录，再验证新版登录页。新版启动失败会恢复旧目录并重启，成功时会输出旧版保留路径。
+
+```sh
+tabanvil upgrade ./tabanvil-linux-amd64.tar.gz --sha256 "$PACKAGE_SHA256"
+```
+
+如果安装目录由 root 管理而服务由其他账号运行，用 `sudo` 执行并加上 `--service-user 服务账号`。从较早的安装包首次升级时，在单独的目录解压新版，使用新目录的 `bin/tabanvil upgrade` 并传入 `--install-dir /opt/tabanvil` 指向旧安装目录。
+
+Linux 上的 `tabanvil doctor` 还会显示可用内存、可用及总 swap，以及当前用户工作台服务的内存占用。
+
 ## 数据
 
 Node 工作台使用独立目录：Linux 和 macOS 默认使用 `~/.config/tabanvil-node` 和 `~/.local/share/tabanvil-node`（支持 XDG）；Windows 使用 `%LOCALAPPDATA%\tabanvil-node\config` 和 `data`。可用 `TABANVIL_CONFIG_DIR`、`TABANVIL_DATA_DIR` 指定专用目录。停止服务后备份两个目录，包括 AES-GCM 连接密钥、SQLite 配置以及编辑器状态。源代码在原项目目录单独备份。一个实例供一位开发机用户使用，IDE 拥有该用户的文件权限。
+
+### 备份与恢复
+
+使用运行工作台的账号执行以下命令。为一并保存一致的编辑器状态，先关闭前台进程或停止后台服务。在 Linux 上可以用 `systemctl --user stop tabanvil.service`，备份后再用 `systemctl --user start tabanvil.service` 启动。备份目录应位于配置和数据目录之外，并由本人妥善保存，其中包含连接解密密钥。
+
+```sh
+tabanvil backup /path/to/new-backup
+tabanvil verify-backup /path/to/new-backup
+TABANVIL_CONFIG_DIR=/path/to/empty-config TABANVIL_DATA_DIR=/path/to/empty-data tabanvil restore /path/to/new-backup
+```
+
+恢复会验证文件摘要、SQLite 完整性和连接密码。使用空目录恢复后，以同一配置和数据目录启动，使用原工作台密码重新登录。备份保存工作台目录中的普通文件和目录；项目源代码、外部证书、符号链接和系统服务注册信息需要另行管理。
 
 ## 源码开发
 

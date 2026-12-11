@@ -100,6 +100,11 @@ try {
   await rm(path.join(output, 'node_modules/argon2'), { recursive: true, force: true });
   const app = path.join(output, 'app');
   await mkdir(app);
+  // A source archive (including a Homebrew checkout) can supply its pinned revision.
+  const commit = process.env.TABANVIL_BUILD_COMMIT || execFileSync('git', ['rev-parse', 'HEAD'], {cwd: root, encoding:'utf8'}).trim();
+  if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('Expected full tabanvil source commit');
+  const dirty = !process.env.TABANVIL_BUILD_COMMIT && Boolean(execFileSync('git', ['status','--porcelain'], {cwd:root, encoding:'utf8'}).trim());
+  await writeFile(path.join(app,'build.json'), JSON.stringify({name:'tabanvil',commit,target,dirty}) + '\n');
   if (os === "linux") await cp(path.join(root, "deploy/tabanvil.service.in"), path.join(app, "tabanvil.service.in"));
   if (os === "windows") await cp(path.join(root, "deploy/WindowsServiceJob.cs"), path.join(app, "WindowsServiceJob.cs"));
   await build({

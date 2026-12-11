@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { Router, type Express, type Request, type Response, type NextFunction } from 'express';
 import { ConnectionError, type ConnectionSettings, type ConnectionSpec, type Environment } from './connection-types';
-import { mysqlObjects, mysqlQuery, testMysql } from './drivers-mysql';
+import { MysqlEditorSessions, MysqlStatementError, mysqlObjects, mysqlQuery, testMysql } from './drivers-mysql';
 import { redisKeys, redisValue, testRedis } from './drivers-redis';
 
 interface Saved extends Omit<ConnectionSettings, 'tls'> { id: number; tls: number; secret: string }
@@ -49,7 +49,7 @@ function encrypt(password: string, key: Buffer): string {
   const encrypted = Buffer.concat([cipher.update(password, 'utf8'), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64');
 }
-function decrypt(secret: string, key: Buffer): string {
+export function decryptConnectionPassword(secret: string, key: Buffer): string {
   if (!secret) return '';
   try {
     const bytes = Buffer.from(secret, 'base64');
@@ -69,7 +69,7 @@ function route(fn: (request: Request, response: Response) => unknown) {
     try { await fn(request, response); } catch (error) { next(error); }
   };
 }
-export function mountConnections(app: Express, db: DatabaseSync, key: Buffer): void {
+export function mountConnections(app: Express, db: DatabaseSync, key: Buffer, sessions = new MysqlEditorSessions()): void {
   if (key.length !== 32) throw new Error('连接加密密钥必须为 32 字节');
   db.exec(`CREATE TABLE IF NOT EXISTS connections (
     id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL,
@@ -84,7 +84,7 @@ export function mountConnections(app: Express, db: DatabaseSync, key: Buffer): v
   function load(id: unknown, kind?: string): ConnectionSpec {
     const saved = row(id);
     if (kind && saved.kind !== kind) throw new ConnectionError(400, '连接类型不匹配');
-    return { ...visible(saved), password: decrypt(saved.secret, key) };
+    return { ...visible(saved), password: decryptConnectionPassword(saved.secret, key) };
   }
   function save(req: Request, res: Response) {
     const body = object(req.body);
@@ -98,6 +98,7 @@ export function mountConnections(app: Express, db: DatabaseSync, key: Buffer): v
         database=$database,tls=$tls,environment=$environment,secret=$secret WHERE id=$id`)
         .run({ ...binding, id: previous.id });
       id = previous.id;
+      sessions.closeProfile(previous.id);
     } else {
       const result = db.prepare(`INSERT INTO connections (kind,name,host,port,username,database,tls,environment,secret)
         VALUES ($kind,$name,$host,$port,$username,$database,$tls,$environment,$secret)`).run(binding);
@@ -116,6 +117,7 @@ export function mountConnections(app: Express, db: DatabaseSync, key: Buffer): v
   router.delete('/:id', route((req, res) => {
     const deleted = db.prepare('DELETE FROM connections WHERE id=?').run(idParam(req.params.id));
     if (!deleted.changes) throw new ConnectionError(404, '连接不存在');
+    sessions.closeProfile(idParam(req.params.id));
     res.status(204).end();
   }));
   router.post('/test', route(async (req, res) => {
@@ -140,6 +142,19 @@ export function mountConnections(app: Express, db: DatabaseSync, key: Buffer): v
     res.json(await mysqlQuery(load(req.params.id, 'mysql'),
       body.database == null ? undefined : text(body.database, 256), sql));
   }));
+  router.post('/:id/mysql/sessions', route(async (req, res) => {
+    const spec = load(req.params.id, 'mysql');
+    res.status(201).json(await sessions.open(idParam(req.params.id), spec, text(object(req.body).database, 256)));
+  }));
+  router.post('/:id/mysql/sessions/:session/query', route(async (req, res) => {
+    const sql = text(object(req.body).sql, 1_000_000);
+    if (!sql.trim()) invalid();
+    res.json(await sessions.execute(text(req.params.session, 36), idParam(req.params.id), sql));
+  }));
+  router.delete('/:id/mysql/sessions/:session', route((req, res) => {
+    sessions.close(text(req.params.session, 36), idParam(req.params.id));
+    res.sendStatus(204);
+  }));
   router.get('/:id/redis/keys', route(async (req, res) => {
     const spec = load(req.params.id, 'redis');
     const cursor = text(req.query.cursor ?? '0', 20);
@@ -156,7 +171,8 @@ export function mountConnections(app: Express, db: DatabaseSync, key: Buffer): v
     res.json(await redisValue(spec, databaseIndex(req.query.db ?? (spec.database || '0')), binary));
   }));
   router.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (error instanceof ConnectionError) res.status(error.status).json({ detail: error.message });
+    if (error instanceof MysqlStatementError) res.status(error.status).json({detail:error.message, state:error.state});
+    else if (error instanceof ConnectionError) res.status(error.status).json({ detail: error.message });
     else res.status(500).json({ detail: '连接操作失败' });
   });
   app.use('/api/connections', router);

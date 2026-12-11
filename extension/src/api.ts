@@ -22,11 +22,20 @@ export interface Workspace {
   last_opened_at: number | null;
 }
 export interface RedisKey {key: string; token: string}
-export interface QueryResult {
+export interface TransactionState {
+  transaction: boolean;
+  autocommit: boolean;
+  database: string;
+}
+export interface QueryResult extends TransactionState {
   columns: string[];
   rows: unknown[][];
   affected: number | null;
   truncated: boolean;
+}
+
+export class ApiError extends Error {
+  constructor(message:string, readonly state?:TransactionState) { super(message); }
 }
 
 export function connectionUrl(id: number) { return '/api/connections/' + id; }
@@ -47,8 +56,8 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     signal: AbortSignal.timeout(30000),
   });
   if (!response.ok) {
-    const error = await response.json().catch(() => ({})) as {detail?: string};
-    throw new Error(typeof error.detail === 'string' ? error.detail : '工作台请求失败（' + response.status + '）');
+    const error = await response.json().catch(() => ({})) as {detail?: string; state?:TransactionState};
+    throw new ApiError(typeof error.detail === 'string' ? error.detail : '工作台请求失败（' + response.status + '）', error.state);
   }
   return response.status === 204 ? undefined as T : await response.json() as T;
 }

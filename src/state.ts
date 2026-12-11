@@ -18,7 +18,7 @@ export function directories() {
   };
 }
 
-function privateDirectory(path: string) {
+export function privateDirectory(path: string) {
   mkdirSync(path, { recursive: true, mode: 0o700 });
   if (process.platform === "win32") {
     // Configure only the dedicated application directory. Descendants inherit its DACL.

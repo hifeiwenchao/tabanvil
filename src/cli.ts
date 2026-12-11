@@ -1,4 +1,7 @@
+import {printLinuxMemory} from "./memory";
 import {addressLines} from "./addresses";
+import {upgrade} from "./upgrade";
+import {buildInfo,versionText} from "./version";
 import {parseArgs} from "node:util";
 import {createInterface} from "node:readline/promises";
 import {Writable} from "node:stream";
@@ -6,7 +9,8 @@ import {randomBytes} from "node:crypto";
 import {accessSync,closeSync,constants,existsSync,openSync,readFileSync,unlinkSync,writeFileSync} from "node:fs";
 import {resolve,join} from "node:path";
 import {execFileSync} from "node:child_process";
-import {State,workspacePath} from "./state";
+import {createBackup,restoreBackup,verifyBackup} from "./backup";
+import {State,directories,workspacePath} from "./state";
 import {settingsFrom} from "./settings";
 import {manageService} from "./service";
 import {recentWorkspace} from "./workspaces";
@@ -21,6 +25,7 @@ async function passwordFromTerminal(){
   try {return await rl.question("");} finally {rl.close();process.stdout.write("\n");}
 }
 function doctor(state:State,root:string) {
+  if (process.platform === "linux") printLinuxMemory();
   const checks:{label:string;check:()=>void}[]=[
     {label:"内置编辑器与工作台扩展",check:()=>{
       accessSync(join(root,"out/node/entry.js"));accessSync(join(root,"app/backend.cjs"));
@@ -43,15 +48,30 @@ function doctor(state:State,root:string) {
 async function main() {
   process.umask(0o077);
   const {values,positionals}=parseArgs({options:{
+    version:{type:"boolean"},sha256:{type:"string"},"install-dir":{type:"string"},"service-user":{type:"string"},
     help:{type:"boolean"},managed:{type:"boolean"},workspace:{type:"string"},origin:{type:"string"},host:{type:"string"},port:{type:"string"},
     cert:{type:"string"},key:{type:"string"},"allow-http":{type:"boolean"},"password-stdin":{type:"boolean"}
   },allowPositionals:true});
   const command=positionals[0] || "serve";
   if(values.help){
-    console.log("tabanvil [serve | init | passwd | add | doctor | service]\ninit --workspace PATH [--password-stdin]\nserve/init [--origin URL] [--host IP] [--port PORT] [--allow-http] [--cert FILE --key FILE]\npasswd [--password-stdin]\nadd PATH\nservice install | status | uninstall"); return;
+    console.log("tabanvil [serve | init | passwd | add | doctor | service | upgrade | --version]\ninit --workspace PATH [--password-stdin]\nserve/init [--origin URL] [--host IP] [--port PORT] [--allow-http] [--cert FILE --key FILE]\npasswd [--password-stdin]\nbackup DIR | verify-backup DIR | restore DIR\nupgrade PACKAGE [--sha256 HEX] [--service-user USER] [--install-dir DIR]\nadd PATH\nservice install | status | uninstall"); return;
   }
   const root=resolve(__dirname,"..");
+  if(values.version){console.log(versionText(buildInfo(root)));return;}
+  if(command==="upgrade"){
+    if(positionals.length!==2) throw new Error("用法：tabanvil upgrade 安装包.tar.gz");
+    console.log(await upgrade(resolve(values["install-dir"] || root),positionals[1],{sha256:values.sha256,user:values["service-user"]}));return;
+  }
   if(command==="service"){await manageService(positionals[1],root);return;}
+  if (command === "backup" || command === "verify-backup" || command === "restore") {
+    if (positionals.length !== 2) throw new Error("用法：tabanvil " + command + " 备份目录");
+    const folder = resolve(positionals[1]);
+    if (command === "backup") await createBackup(folder,directories());
+    else if (command === "restore") await restoreBackup(folder,directories());
+    else await verifyBackup(folder);
+    console.log("完成 " + command + " " + folder);
+    return;
+  }
   const state=new State();
   const input={origin:values.origin,host:values.host,port:values.port,cert:values.cert,key:values.key,allowHttp:values["allow-http"]};
   try {

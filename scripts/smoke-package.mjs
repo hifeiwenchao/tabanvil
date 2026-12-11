@@ -56,6 +56,17 @@ try {
     await writeFile(path.join(workspace, 'edit.txt'), 'original text');
     await writeFile(path.join(workspace, 'search.txt'), 'tabanvil-search-smoke-result');
   }
+  if (process.env.TABANVIL_TEST_BROWSER) {
+    execFileSync('git', ['init', '-q', workspace]);
+    const git = (...args) => execFileSync('git', ['-C', workspace, ...args]);
+    git('config', 'user.name', 'Tabanvil Smoke');
+    git('config', 'user.email', 'smoke@tabanvil.invalid');
+    git('config', 'commit.gpgsign', 'false');
+    git('config', 'core.autocrlf', 'false');
+    await writeFile(path.join(workspace, 'completion.ts'), 'export const result = "browser"');
+    git('add', '.');
+    git('commit', '-qm', 'Initialize browser fixture');
+  }
   const password = '123456';
   child = startForeground(['--port', String(port)]);
   const deadline = Date.now() + 60000;
@@ -164,6 +175,20 @@ try {
       await page.getByRole('tab', { name: /Tabanvil/i }).click({ timeout: 45000 });
       await page.getByText('新建数据库连接', { exact: true }).waitFor({ timeout: 45000 });
       await page.getByRole('treeitem', { name: new RegExp(path.basename(workspace)) }).first().waitFor();
+      // The bundled Git and TypeScript extensions activate in trusted workspaces.
+      const restricted = page.getByText('Restricted Mode', {exact:true}).last();
+      if (await restricted.isVisible()) {
+        await restricted.click();
+        await page.getByRole('button', {name:/^Trust(?: Folder| Workspace)?$/i}).first().click();
+        const confirm = page.getByRole('button', {name:/^Yes, I trust the authors/i});
+        if (await confirm.isVisible()) await confirm.click();
+        await page.getByText("You trust this folder", {exact:true}).waitFor();
+        await page.keyboard.press("Escape");
+        activeSockets.clear(); // The next navigation creates a fresh editor and its own connections.
+        await page.reload();
+        await page.getByText("新建数据库连接", {exact:true}).waitFor({timeout:60000});
+      }
+      await checkCompletionAndCommit(page, workspace);
       if (os === 'macos') await checkMacEditor(page, workspace);
       assert.ok(activeSockets.size, 'Editor did not establish a WebSocket');
       const openSockets = [...activeSockets];
@@ -259,6 +284,45 @@ try {
     } catch { /* A failed launch may already have exited. */ }
   }
   await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+async function checkCompletionAndCommit(page, workspace) {
+  const git = (...args) => execFileSync('git', ['-C', workspace, ...args], {encoding:'utf8'}).trimEnd();
+  const initial = git('rev-parse', 'HEAD');
+  const source = 'export const result = "browser".toUpperCase';
+  await page.getByRole('tab', {name:/Explorer/}).click();
+  await page.getByRole('treeitem', {name:/completion\.ts/}).dblclick();
+  await page.locator('.editor-instance .view-lines').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('.toUpp', {delay:100});
+  await page.keyboard.press('Control+Space');
+  const suggestion = page.locator('.suggest-widget .monaco-list-row').filter({hasText:'toUpperCase'});
+  await suggestion.first().dblclick({timeout:60000});
+  await page.keyboard.press(os === 'macos' ? 'Meta+s' : 'Control+s');
+  await page.getByRole('tab', {name:/Source Control/}).click();
+  const change = page.getByRole('treeitem', {name:/completion\.ts/});
+  await change.hover({timeout:45000});
+  await change.getByRole('button', {name:/^Stage Changes/}).click();
+  const untilStaged = Date.now() + 15000;
+  while (git('diff', '--cached', '--name-only') !== 'completion.ts') {
+    if (Date.now() > untilStaged) throw new Error('Source Control did not stage completion.ts');
+    await delay(100);
+  }
+  const staged = git('show', ':completion.ts');
+  assert.equal(staged, source);
+  const message = 'Verify browser TypeScript completion';
+  await page.locator('.scm-editor .monaco-editor').click();
+  await page.keyboard.insertText(message);
+  await page.getByRole('button', {name:/^Commit(?:$| Changes)/}).first().click();
+  const untilCommitted = Date.now() + 30000;
+  while (git('rev-parse', 'HEAD') === initial) {
+    if (Date.now() > untilCommitted) throw new Error('Source Control did not create the commit');
+    await delay(150);
+  }
+  assert.equal(git('log', '-1', '--format=%s'), message);
+  assert.equal(git('show', 'HEAD:completion.ts'), source);
+  assert.equal(git('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'), 'completion.ts');
+  console.log('Accepted TypeScript completion and committed the staged file through Source Control');
 }
 
 async function checkMacEditor(page, workspace) {

@@ -36,6 +36,7 @@ test('项目 SQL 可以选择目标，重新打开或重启后保留绑定，变
       activeTextEditor: editor, createStatusBarItem: () => status,
       onDidChangeActiveTextEditor: () => disposable, showTextDocument: async () => {},
       showQuickPick: async items => { picks++; return cancel ? undefined : items[0]; },
+      showWarningMessage: async (_message, _options, action) => action,
     },
   };
 
@@ -50,13 +51,16 @@ test('项目 SQL 可以选择目标，重新打开或重启后保留绑定，变
     username:'devuser', environment:'development', tls:false,
   };
   const requests = [];
+  const opened = [], closed = [];
   t.mock.method(require('../extension/out/api.js'), 'api', async (path, method, body) => {
     if (path === '/api/connections') return connection ? [structuredClone(connection)] : [];
     if (path.endsWith('/mysql/databases')) return {items:['stock']};
-    assert.equal(path, '/api/connections/2/mysql/query');
+    if (path.endsWith('/mysql/sessions')) { opened.push(body); return {id:String(opened.length)}; }
+    if (method === 'DELETE') { closed.push(path); return; }
+    assert.equal(path, '/api/connections/2/mysql/sessions/' + opened.length + '/query');
     assert.equal(method, 'POST');
     requests.push(body);
-    return {columns:['value'], rows:[[10]], affected:null, truncated:false};
+    return {columns:['value'], rows:[[10]], affected:null, truncated:false, transaction:false, autocommit:true, database:'stock'};
   });
 
   let queries = new Queries(memento);
@@ -67,10 +71,12 @@ test('项目 SQL 可以选择目标，重新打开或重启后保留绑定，变
   assert.equal(requests.length, 0);
   cancel = false;
   await queries.execute();
-  assert.deepEqual(requests, [{sql:'SELECT 10;',database:'stock'}]);
+  assert.deepEqual(requests, [{sql:'SELECT 10;'}]);
+  assert.deepEqual(opened, [{database:'stock'}]);
   assert.equal(document.getText(editor.selection), 'SELECT 10;');
   assert.match(status.text, /开发 · mysql.local:3306 · stock/);
   onClose(document);
+  assert.equal(closed.length, 1);
   queries.dispose();
 
   queries = new Queries(memento);
