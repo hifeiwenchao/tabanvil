@@ -7,6 +7,7 @@ import {resolve,join} from "node:path";
 import {execFileSync} from "node:child_process";
 import {State,workspacePath} from "./state";
 import {settingsFrom} from "./settings";
+import {manageService} from "./service";
 import {firstRun} from "./setup";
 
 async function passwordFromTerminal(){
@@ -44,10 +45,11 @@ async function main() {
   },allowPositionals:true});
   const command=positionals[0] || "serve";
   if(values.help){
-    console.log("tabanvil [serve | init | add | doctor]\ninit --workspace PATH [--password-stdin]\nserve/init [--origin URL] [--host IP] [--port PORT] [--allow-http] [--cert FILE --key FILE]\nadd PATH"); return;
+    console.log("tabanvil [serve | init | add | doctor | service]\ninit --workspace PATH [--password-stdin]\nserve/init [--origin URL] [--host IP] [--port PORT] [--allow-http] [--cert FILE --key FILE]\nadd PATH\nLinux: service install | uninstall"); return;
   }
-  const state=new State();
   const root=resolve(__dirname,"..");
+  if(command==="service"){manageService(positionals[1],root);return;}
+  const state=new State();
   const input={origin:values.origin,host:values.host,port:values.port,cert:values.cert,key:values.key,allowHttp:values["allow-http"]};
   try {
     if(command==="doctor"){doctor(state,root);return;}

@@ -77,6 +77,13 @@ jobs:
       - run: node scripts/smoke-package.mjs
         env:
           TABANVIL_TEST_BROWSER: .cache/browser-test
+      - name: Run the Linux package as a systemd user service
+        if: runner.os == 'Linux'
+        run: |
+          sudo systemctl start "user@$(id -u).service"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          bash scripts/smoke-systemd.sh dist/tabanvil-linux-*.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: tabanvil-${{ runner.os }}-${{ runner.arch }}

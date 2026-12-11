@@ -11,15 +11,27 @@
 
 首次启动自动打开本机设置页面，同时在终端打印带一次性凭据的地址。填写开发机上的项目目录，设置至少 12 个字符的登录密码，选择本机或内网访问。完成后通过页面链接打开工作台。下次运行同一个启动器即可读取已保存的设置。
 
-### 没有桌面的 Linux 开发机
+### Linux 开发机使用 systemd
 
 ```sh
 ./bin/tabanvil init --workspace /home/me/work/project \
   --host 10.20.30.40 --origin http://10.20.30.40:8765 --allow-http
-./bin/tabanvil serve
+./bin/tabanvil service install
 ```
 
-把两处 IP 换成开发机的实际内网地址。连入公司网络后，在浏览器打开 `http://10.20.30.40:8765`。内网 HTTP 使用明文连接。HTTPS 直连可在初始化时指定 `--origin https://dev.example:8765 --cert /path/to/fullchain.pem --key /path/to/privkey.pem`；已有 HTTPS 网关时指定 `--host 127.0.0.1 --port 8765 --origin https://dev.example`，并让网关保留 Host、Origin 和 WebSocket 升级。首次初始化后可用 `serve` 的对应参数临时覆盖访问地址。
+在固定的解压目录中，用开发机上拥有项目文件的账号运行以上命令。把两处 IP 换成开发机的实际内网地址。如果已经完成初始化，停止前台运行的 tabanvil，直接执行第二条命令。它会注册并立即启动当前账号的 systemd 用户服务，以后登录时自动启动。移动或更换安装目录后，在新目录再次运行安装命令。
+
+需要开发机开机后、账号尚未登录时也能远程访问，可执行一次 `loginctl enable-linger "$(id -un)"`。系统要求授权时请联系管理员。
+
+```sh
+systemctl --user status tabanvil.service
+systemctl --user restart tabanvil.service
+journalctl --user -u tabanvil.service -f
+```
+
+运行 `./bin/tabanvil service uninstall` 可停止并移除服务，项目、工作台配置和已保存连接会保留。
+
+连入公司网络后，在浏览器打开 `http://10.20.30.40:8765`。内网 HTTP 使用明文连接。HTTPS 直连可在初始化时指定 `--origin https://dev.example:8765 --cert /path/to/fullchain.pem --key /path/to/privkey.pem`；已有 HTTPS 网关时指定 `--host 127.0.0.1 --port 8765 --origin https://dev.example`，并让网关保留 Host、Origin 和 WebSocket 升级。首次初始化后可用 `serve` 的对应参数临时覆盖访问地址。
 
 ### 在 IDE 中工作
 
@@ -27,7 +39,7 @@
 
 在数据库视图添加 MySQL 或 Redis，设置地址、账号、默认库及可选 TLS。MySQL 查询编辑器提供执行命令，结果在编辑区显示。执行前确认环境、主机和当前数据库。Redis 支持按模式逐页查找键，查看类型、TTL 和值。保存的连接可在下次登录后直接使用。
 
-`bin/tabanvil doctor` 检查本地配置、内置组件、Git 身份和工作目录写入权限。服务进程需要保持运行。Linux 用户服务可将 ExecStart 指向解压后的 bin/tabanvil serve；macOS 可使用登录项或 LaunchAgent，Windows 可以用当前用户的登录计划任务启动。
+`bin/tabanvil doctor` 检查本地配置、内置组件、Git 身份和工作目录写入权限。服务进程需要保持运行。macOS 可使用登录项或 LaunchAgent，Windows 可以用当前用户的登录计划任务启动。
 
 ## 数据
 

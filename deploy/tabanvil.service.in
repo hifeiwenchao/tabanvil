@@ -4,7 +4,9 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/opt/tabanvil/bin/tabanvil serve
+Environment=@CONFIG@
+Environment=@DATA@
+ExecStart=:/usr/bin/env @LAUNCHER@ serve
 Restart=on-failure
 RestartSec=3
 UMask=0077
