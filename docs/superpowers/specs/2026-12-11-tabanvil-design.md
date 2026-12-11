@@ -6,7 +6,7 @@
 
 ## 方案选择
 
-建议采用 code-server 加一个 Go 工作台。code-server 提供编辑器和 Git 界面，工作台负责登录、项目选择和中间件连接。另一种方案是基于 Monaco 自建编辑界面，需要自行集成语言服务、文件操作和 Git 暂存流程。首版优先复用 code-server，便于直接使用开发机上的语言工具链。
+建议采用 code-server 加一个 Python 工作台（FastAPI + Uvicorn）。code-server 提供编辑器和 Git 界面，工作台负责登录、项目选择和中间件连接。另一种方案是基于 Monaco 自建编辑界面，需要自行集成语言服务、文件操作和 Git 暂存流程。首版优先复用 code-server，便于直接使用开发机上的语言工具链。
 
 ## 工作流程
 
@@ -16,6 +16,8 @@
 - 首版面向个人开发机。IDE 具备该 Linux 用户的开发权限，项目列表仅用于导航。
 
 ## 运行与存储
+
+本地开发优先使用名为 `tabanvil` 的 Conda 环境。Linux 安装包通过 Python 命令行入口启动工作台，code-server 作为独立运行时依赖安装。
 
 - Linux 原生安装，提供前台启动命令及可选的 systemd 用户服务。工作台管理私有 code-server 进程，通过用户专属目录中的 Unix 套接字代理 IDE 请求及 WebSocket。远程访问使用 HTTPS，可配置证书或接入已有支持 WebSocket 的反向代理。
 - 使用随机的服务端会话和安全 Cookie。登录保护覆盖 IDE、WebSocket 和中间件 API。更改状态的请求校验来源，注销使会话失效并关闭关联的 IDE 长连接。

@@ -1,0 +1,15 @@
+[Unit]
+Description=Tabanvil personal development workbench
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/tabanvil/service.env
+ExecStart=/usr/bin/env tabanvil serve
+Restart=on-failure
+RestartSec=3
+UMask=0077
+KillMode=control-group
+
+[Install]
+WantedBy=default.target
