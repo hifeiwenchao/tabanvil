@@ -4,6 +4,21 @@
 
 ## 在开发机上使用
 
+### macOS 用 Homebrew 安装
+
+首次安装先添加项目的 tap。支持 `brew trust` 的 Homebrew 版本需要信任这个配方。
+
+```sh
+brew tap hifeiwenchao/tabanvil https://github.com/hifeiwenchao/tabanvil.git
+if brew command trust >/dev/null 2>&1; then brew trust --formula hifeiwenchao/tabanvil/tabanvil; fi
+brew install tabanvil
+tabanvil
+```
+
+配方从固定的开发提交构建，并自动准备 Node.js 和 code-server。首次运行会打开设置页面。以后可用 `brew update` 和 `brew upgrade tabanvil` 升级。已注册后台服务时，升级后执行 `tabanvil service install` 立即切换到新版，再用 `tabanvil service status` 查看状态。卸载前先执行 `tabanvil service uninstall` 移除已注册的后台服务，再执行 `brew uninstall tabanvil`。
+
+### 使用解压包
+
 下载与你的开发机系统和 CPU 对应的 **CI 测试包**，解压到自己的应用目录。包内包含启动器、Node.js、定制编辑器和工作台扩展。Git 提交使用开发机已有的 Git 和身份配置。
 
 macOS 的 CI 压缩包用于开发验证。通过浏览器下载后，Gatekeeper 可能拦截编辑器原生组件。供其他 Mac 直接安装的 DMG 需要 Developer ID 签名并通过 Apple 公证。[macOS 分发构建说明](docs/macos-signing.md)
@@ -11,7 +26,7 @@ macOS 的 CI 压缩包用于开发验证。通过浏览器下载后，Gatekeeper
 - Linux 或 macOS，在解压目录运行 `./bin/tabanvil`。
 - Windows x64，双击 `bin\tabanvil.cmd`，也可从 PowerShell 运行 `.\bin\tabanvil.cmd`。
 
-首次启动自动打开本机设置页面，同时在终端打印带一次性凭据的地址。浏览开发机目录或手动填写项目的完整路径，设置至少 6 个字符的登录密码，按需设置端口。工作台默认监听所有 IPv4 接口（0.0.0.0），浏览器可使用任一可达的开发机 IP 或主机名。勾选“注册后台服务”后，设置页会启动并验证后台登录页，显示成功后即可关闭终端。保留前台运行时，需要保持启动器运行。
+首次启动自动打开本机设置页面，同时在终端打印带一次性凭据的地址。浏览开发机目录或手动填写项目的完整路径，设置至少 6 个字符的登录密码，按需设置端口。工作台默认监听所有 IPv4 接口（0.0.0.0），浏览器可使用任一可达的开发机 IP 或主机名。如只需本机访问，可在首次启动时运行 `tabanvil serve --host 127.0.0.1 --port 9876`。端口被占用时可在原页面改端口重试。设置页会验证工作台已启动，再显示访问链接。勾选“注册后台服务”后，显示成功即可关闭终端。前台运行时需保持启动器运行。
 
 ### 管理后台服务
 
