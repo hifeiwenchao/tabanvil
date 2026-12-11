@@ -84,6 +84,11 @@ try {
     try {
       const context = await browser.newContext();
       const page = await context.newPage();
+      const activeSockets = new Set();
+      page.on('websocket', socket => {
+        activeSockets.add(socket);
+        socket.on('close', () => activeSockets.delete(socket));
+      });
       await page.goto(origin + entry.url);
       await page.locator('input[name="password"]').fill(password);
       await page.getByRole('button').click();
@@ -92,7 +97,18 @@ try {
       if (await trust.isVisible()) await trust.click();
       await page.getByRole('tab', { name: /Tabanvil/i }).click({ timeout: 45000 });
       await page.getByText('新建数据库连接', { exact: true }).waitFor({ timeout: 45000 });
-      await page.getByText(path.basename(workspace), { exact: true }).first().waitFor();
+      await page.getByRole('treeitem', { name: new RegExp(path.basename(workspace)) }).first().waitFor();
+      assert.ok(activeSockets.size, 'Editor did not establish a WebSocket');
+      const openSockets = [...activeSockets];
+      const logoutPage = await context.newPage();
+      await logoutPage.goto(origin + '/tabanvil/logout');
+      await logoutPage.getByRole('button', { name: '退出登录' }).click();
+      await logoutPage.waitForURL('**/tabanvil/login');
+      const until = Date.now() + 10000;
+      while (openSockets.some(socket => !socket.isClosed())) {
+        if (Date.now() > until) throw new Error('Logged-out editor still has an active WebSocket');
+        await delay(100);
+      }
     } finally {
       await browser.close();
     }

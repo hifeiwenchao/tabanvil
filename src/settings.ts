@@ -18,6 +18,7 @@ export function settingsFrom(input:{origin?:string;host?:string;port?:string;cer
   if(Boolean(cert)!==Boolean(key)) throw new Error("证书和私钥需要一起指定");
   if(cert && key){if(url.protocol!=="https:") throw new Error("证书需要 HTTPS 地址");readFileSync(cert);readFileSync(key);}
   if(url.protocol==="https:" && !cert && !loopback(host)) throw new Error("直接监听 HTTPS 需要证书和私钥。通过 HTTPS 网关访问时请监听回环地址");
-  if(url.protocol==="http:" && (!loopback(browserHost)||!loopback(host)) && !input.allowHttp) throw new Error("远程 HTTP 需要显式启用 --allow-http");
+  const sameHttpEndpoint = url.origin === previous.origin && host === previous.host && port === previous.port;
+  if(url.protocol==="http:" && (!loopback(browserHost)||!loopback(host)) && !input.allowHttp && !sameHttpEndpoint) throw new Error("远程 HTTP 需要显式启用 --allow-http");
   return {origin:url.origin,host,port,cert:cert?resolve(cert):undefined,key:key?resolve(key):undefined};
 }

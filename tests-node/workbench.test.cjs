@@ -34,6 +34,9 @@ test('初次初始化、重启登录、会话撤销和密钥复用', async t=>{
 test('内网地址和书签目标',()=>{
   assert.throws(()=>settingsFrom({origin:'http://192.0.2.7:8765'}),/allow-http/);
   assert.equal(settingsFrom({origin:'http://192.0.2.7:8765',allowHttp:true}).host,'192.0.2.7');
+  const saved=settingsFrom({origin:'http://192.0.2.7:8765',allowHttp:true});
+  assert.deepEqual(settingsFrom({origin:saved.origin},saved),saved);
+  assert.throws(()=>settingsFrom({host:'0.0.0.0'},saved),/allow-http/);
   assert.equal(localTarget('/?folder=%2B&windowId=1','https://host'), '/?folder=%2B&windowId=1');
   for(const target of ['https://elsewhere','//elsewhere','/\\example','/tabanvil/login']) assert.equal(localTarget(target,'https://host'),'/');
 });

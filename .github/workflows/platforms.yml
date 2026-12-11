@@ -60,9 +60,13 @@ jobs:
           path: .cache/tabanvil/code-server-*.tar.gz
           key: runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('upstream/code-server.lock.json') }}
       - run: npm ci
-      - run: npm test
+      - run: npm run build
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=github --test-reporter-destination=stdout tests-node/*.test.cjs
       - run: npm run package
+      - run: npm install --prefix .cache/browser-test --no-save --ignore-scripts playwright-core@1.66.0
       - run: node scripts/smoke-package.mjs
+        env:
+          TABANVIL_TEST_BROWSER: .cache/browser-test
       - uses: actions/upload-artifact@v4
         with:
           name: tabanvil-${{ runner.os }}-${{ runner.arch }}
