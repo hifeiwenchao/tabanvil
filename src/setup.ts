@@ -28,7 +28,7 @@ export async function firstRun(state:State, installService: () => Promise<string
     next();
   });
   const render=(message="")=>page("设置开发工作台",`<form method="post"><label>开发机工作目录<input name="folder" required value="${html(process.cwd())}"></label>
-  <label>工作台密码<input type="password" autocomplete="new-password" name="password" minlength="12" maxlength="1024" required></label>
+  <label>工作台密码<input type="password" autocomplete="new-password" name="password" minlength="6" maxlength="1024" required></label>
   <label>端口<input name="port" type="number" value="8765" min="1" max="65535" required></label>
   <label><input style="width:auto" type="checkbox" name="background" value="yes"> 注册后台服务，随当前用户登录启动</label>
   <p>工作台监听所有 IPv4 接口，可用开发机 IP 或主机名访问。HTTP 使用明文连接。</p>${message?`<p role="alert">${html(message)}</p>`:""}<button>初始化并启动</button></form>`);

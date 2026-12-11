@@ -58,7 +58,7 @@ export class State {
     return row && JSON.parse(String(row.settings));
   }
   async init(password: string, path: string, settings: Settings) {
-    if (password.length < 12 || password.length > 1024) throw new Error("工作台密码长度应为 12 至 1024 个字符");
+    if (password.length < 6 || password.length > 1024) throw new Error("工作台密码长度应为 6 至 1024 个字符");
     const folder = workspacePath(path);
     const salt = randomBytes(16);
     const hash = await derive(password, salt, 64) as Buffer;

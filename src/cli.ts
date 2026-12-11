@@ -12,7 +12,7 @@ import {firstRun} from "./setup";
 
 async function passwordFromTerminal(){
   if(!process.stdin.isTTY) throw new Error("无终端时请使用 --password-stdin");
-  process.stdout.write("设置工作台密码（至少 12 个字符）：");
+  process.stdout.write("设置工作台密码（至少 6 个字符）：");
   const out=new Writable({write(_chunk,_encoding,done){done();}});
   const rl=createInterface({input:process.stdin,output:out,terminal:true});
   try {return await rl.question("");} finally {rl.close();process.stdout.write("\n");}

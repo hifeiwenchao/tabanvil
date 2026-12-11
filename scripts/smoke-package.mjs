@@ -47,7 +47,7 @@ try {
     await writeFile(path.join(workspace, 'edit.txt'), 'original text');
     await writeFile(path.join(workspace, 'search.txt'), 'tabanvil-search-smoke-result');
   }
-  const password = 'smoke-password-only';
+  const password = '123456';
   child = spawn(command, [...prefix, 'serve'], { env, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });
   for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { logs = (logs + data).slice(-8000); });
   const deadline = Date.now() + 60000;

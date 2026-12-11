@@ -15,7 +15,8 @@ test('初次初始化、重启登录、会话撤销和密钥复用', async t=>{
   t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
   const dirs={config:path.join(tmp,'config'),data:path.join(tmp,'data')};
   const first=new State(dirs);
-  const password='only-for-tests-password';
+  const password='123456';
+  await assert.rejects(first.init('12345',tmp,defaults), /6 至 1024/);
   await first.init(password,tmp,defaults);
   const key=first.key();
   if (process.platform === 'win32') {
