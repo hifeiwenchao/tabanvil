@@ -25,7 +25,7 @@ export async function firstRun(state:State, installService: () => Promise<string
   const origin="http://127.0.0.1:"+address.port;
   const url=origin+"/setup/"+secret;
   app.use((req,res,next)=>{
-    res.set({"Cache-Control":"no-store","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"});
+    res.set({"Cache-Control":"no-store","Referrer-Policy":"strict-origin","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"});
     if(req.headers.host!==new URL(origin).host || req.path!=="/setup/"+secret || (req.method==="POST" && req.headers.origin!==origin)){res.sendStatus(403);return;}
     next();
   });

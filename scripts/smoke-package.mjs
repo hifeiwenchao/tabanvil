@@ -23,6 +23,7 @@ if (background && process.env.RUNNER_ENVIRONMENT !== 'github-hosted') {
 }
 let removeService = false;
 let child;
+let browser;
 let logs = '';
 try {
   execFileSync('tar', ['-xzf', archive, '-C', dir]);
@@ -47,18 +48,35 @@ try {
     await delay(200);
   }
   const setupURL = logs.match(/http:\/\/127\.0\.0\.1:\d+\/setup\/[a-f0-9]{64}/)[0];
-  const setupPage = await fetch(setupURL);
-  assert.equal(setupPage.status, 200);
-  if (background) assert.match(await setupPage.text(), /type="checkbox" name="background" value="yes"/);
-  const settings = new URLSearchParams({ folder: workspace, password, host: '127.0.0.1', port: new URL(origin).port });
-  if (background) {
-    settings.set('background', 'yes');
-    removeService = true;
+  if (background) removeService = true;
+  let message;
+  if (process.env.TABANVIL_TEST_BROWSER) {
+    const { createRequire } = await import('node:module');
+    const { chromium } = createRequire(path.resolve(process.env.TABANVIL_TEST_BROWSER, 'package.json'))('playwright-core');
+    browser = await chromium.launch({ channel: 'chrome', headless: true });
+    const setup = await browser.newPage();
+    await setup.goto(setupURL);
+    await setup.locator('[name="folder"]').fill(workspace);
+    await setup.locator('[name="password"]').fill(password);
+    await setup.locator('[name="host"]').selectOption('127.0.0.1');
+    await setup.locator('[name="port"]').fill(new URL(origin).port);
+    if (background) await setup.getByRole('checkbox').check();
+    const [response] = await Promise.all([
+      setup.waitForResponse(r => r.request().isNavigationRequest() && r.request().method() === 'POST', { timeout: 60000 }),
+      setup.getByRole('button', { name: '初始化并启动' }).click({ timeout: 60000 }),
+    ]);
+    message = await response.text();
+    assert.equal(response.status(), 200, message.replace(/<[^>]+>/g, ' ').slice(-2000));
+    assert.equal(await setup.getByRole('link').getAttribute('href'), origin);
+    await setup.close();
+  } else {
+    const settings = new URLSearchParams({ folder: workspace, password, host: '127.0.0.1', port: new URL(origin).port });
+    if (background) settings.set('background', 'yes');
+    const response = await fetch(setupURL, { method: 'POST', headers: { Origin: new URL(setupURL).origin }, body: settings });
+    message = await response.text();
+    assert.equal(response.status, 200, message.replace(/<[^>]+>/g, ' ').slice(-2000));
+    assert.ok(message.includes(origin));
   }
-  const initialized = await fetch(setupURL, { method: 'POST', headers: { Origin: new URL(setupURL).origin }, body: settings });
-  const message = await initialized.text();
-  assert.equal(initialized.status, 200, message.replace(/<[^>]+>/g, ' ').slice(-2000));
-  assert.ok(message.includes(origin));
   if (background) {
     assert.match(message, /后台工作台已就绪/);
     const until = Date.now() + 15000;
@@ -97,10 +115,7 @@ try {
   const editor = await fetch(origin + entry.url, { headers });
   assert.equal(editor.status, 200);
   assert.match(await editor.text(), /vscode-workbench-web-configuration/);
-  if (process.env.TABANVIL_TEST_BROWSER) {
-    const { createRequire } = await import('node:module');
-    const { chromium } = createRequire(path.resolve(process.env.TABANVIL_TEST_BROWSER, 'package.json'))('playwright-core');
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  if (browser) {
     let page;
     try {
       const context = await browser.newContext();
@@ -141,8 +156,6 @@ try {
       }
       const detail = [visible?.slice(-1800), logs.slice(-2500), ...details].filter(Boolean).join('\n');
       throw new Error(String(error) + '\n' + detail.replace(/[a-f\d]{32,}/gi, '[redacted]'));
-    } finally {
-      await browser.close();
     }
   }
   const logout = await fetch(origin + '/tabanvil/logout', { method: 'POST', headers: { ...headers, Origin: origin }, redirect: 'manual' });
@@ -169,6 +182,7 @@ try {
   }
   throw error;
 } finally {
+  await browser?.close();
   if (removeService) {
     try { execFileSync(command, [...prefix, 'service', 'uninstall'], { env, timeout: 30000 }); }
     catch (error) { console.error('Service cleanup failed', error.message); }
