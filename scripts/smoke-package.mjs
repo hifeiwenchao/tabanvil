@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { request } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const windows = process.platform === 'win32';
+const os = { darwin: 'macos', linux: 'linux', win32: 'windows' }[process.platform];
+const name = 'tabanvil-' + os + '-' + ({ arm64: 'arm64', x64: 'amd64' })[process.arch];
+const archive = path.resolve('dist', name + '.tar.gz');
+const dir = await mkdtemp(path.join(tmpdir(), 'tabanvil-smoke-'));
+const install = path.join(dir, name);
+const env = { ...process.env, TABANVIL_NO_BROWSER: '1', TABANVIL_CONFIG_DIR: path.join(dir, 'config'), TABANVIL_DATA_DIR: path.join(dir, 'data') };
+const command = path.join(install, windows ? 'lib/node.exe' : 'bin/tabanvil');
+const prefix = windows ? [path.join(install, 'app/cli.cjs')] : [];
+let child;
+let logs = '';
+try {
+  execFileSync('tar', ['-xzf', archive, '-C', dir]);
+  if (windows) execFileSync('cmd.exe', ['/d', '/c', 'bin\\tabanvil.cmd --help'], { cwd: install, env });
+  const ext = path.join(install, 'lib/vscode/extensions/tabanvil-workbench');
+  const manifest = JSON.parse(await readFile(path.join(ext, 'package.json'), 'utf8'));
+  await readFile(path.join(ext, manifest.main));
+  const socket = createServer();
+  socket.listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const origin = 'http://127.0.0.1:' + socket.address().port;
+  await new Promise(resolve => socket.close(resolve));
+  const workspaceDir = path.join(dir, '开发 workspace');
+  await mkdir(workspaceDir);
+  const workspace = await realpath(workspaceDir);
+  const password = 'smoke-password-only';
+  child = spawn(command, [...prefix, 'serve'], { env, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { logs = (logs + data).slice(-8000); });
+  const deadline = Date.now() + 60000;
+  while (!logs.match(/http:\/\/127\.0\.0\.1:\d+\/setup\/[a-f0-9]{64}/)) {
+    if (Date.now() > deadline || child.exitCode !== null) throw new Error('First-run setup did not start');
+    await delay(200);
+  }
+  const setupURL = logs.match(/http:\/\/127\.0\.0\.1:\d+\/setup\/[a-f0-9]{64}/)[0];
+  assert.equal((await fetch(setupURL)).status, 200);
+  const settings = new URLSearchParams({ folder: workspace, password, host: '127.0.0.1', port: new URL(origin).port });
+  const initialized = await fetch(setupURL, { method: 'POST', headers: { Origin: new URL(setupURL).origin }, body: settings });
+  assert.equal(initialized.status, 200);
+  assert.ok((await initialized.text()).includes(origin));
+  for (;;) {
+    if (child.exitCode !== null) throw new Error('Server stopped on startup');
+    try {
+      const status = (await fetch(origin + '/api/workspaces', { signal: AbortSignal.timeout(1500) })).status;
+      assert.equal(status, 401);
+      break;
+    } catch (error) {
+      if (Date.now() > deadline || error.code === 'ERR_ASSERTION') throw error;
+      await delay(300);
+    }
+  }
+  const wsStatus = await new Promise((resolve, reject) => {
+    const req = request(origin, { headers: { Connection: 'Upgrade', Upgrade: 'websocket', Origin: origin }, timeout: 5000 });
+    req.on('response', res => { res.resume(); resolve(res.statusCode); });
+    req.on('upgrade', (_res, connection) => { connection.destroy(); reject(new Error('Guest websocket upgraded')); });
+    req.on('timeout', () => req.destroy(new Error('WebSocket check timed out')));
+    req.on('error', reject).end();
+  });
+  assert.equal(wsStatus, 403);
+  const login = await fetch(origin + '/tabanvil/login', {
+    method: 'POST', headers: { Origin: origin }, body: new URLSearchParams({ password, next: '/' }), redirect: 'manual',
+  });
+  assert.equal(login.status, 303);
+  const cookie = login.headers.getSetCookie()[0].split(';')[0];
+  const headers = { Cookie: cookie };
+  const [entry] = await (await fetch(origin + '/api/workspaces', { headers })).json();
+  assert.equal(entry.path, workspace);
+  const editor = await fetch(origin + entry.url, { headers });
+  assert.equal(editor.status, 200);
+  assert.match(await editor.text(), /vscode-workbench-web-configuration/);
+  if (process.env.TABANVIL_TEST_BROWSER) {
+    const { createRequire } = await import('node:module');
+    const { chromium } = createRequire(path.resolve(process.env.TABANVIL_TEST_BROWSER, 'package.json'))('playwright-core');
+    const browser = await chromium.launch({ channel: 'chrome', headless: true });
+    try {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      await page.goto(origin + entry.url);
+      await page.locator('input[name="password"]').fill(password);
+      await page.getByRole('button').click();
+      await page.locator('.monaco-workbench').waitFor({ timeout: 60000 });
+      const trust = page.getByRole('button', { name: /Yes, I trust the authors/i });
+      if (await trust.isVisible()) await trust.click();
+      await page.getByRole('tab', { name: /Tabanvil/i }).click({ timeout: 45000 });
+      await page.getByText('新建数据库连接', { exact: true }).waitFor({ timeout: 45000 });
+      await page.getByText(path.basename(workspace), { exact: true }).first().waitFor();
+    } finally {
+      await browser.close();
+    }
+  }
+  const logout = await fetch(origin + '/tabanvil/logout', { method: 'POST', headers: { ...headers, Origin: origin }, redirect: 'manual' });
+  assert.equal(logout.status, 303);
+  assert.equal((await fetch(origin + '/api/workspaces', { headers })).status, 401);
+  console.log('Native workbench setup, editor access and logout passed on ' + os);
+} catch (error) {
+  console.error(logs.replace(/(\/setup\/)[a-f0-9]{64}/g, '$1[redacted]'));
+  throw error;
+} finally {
+  if (child?.pid) {
+    try {
+      if (windows) execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+      else process.kill(-child.pid, 'SIGKILL');
+    } catch { /* A failed launch may already have exited. */ }
+  }
+  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}

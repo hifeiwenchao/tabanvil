@@ -1,0 +1,14 @@
+diff --git a/src/node/routes/index.ts b/src/node/routes/index.ts
+index 8d2625f..3ab1c8d 100644
+--- a/src/node/routes/index.ts
++++ b/src/node/routes/index.ts
+@@ -59,6 +59,9 @@ export const register = async (
+   app.router.use(cookieParser())
+   app.wsRouter.use(cookieParser())
+ 
++  // Apply tabanvil sessions to HTTP and WebSocket requests before mounting editor routes.
++  await require(path.join(rootPath, "app", "backend.cjs")).install(app.router, app.wsRouter, args)
++
+   const settings = new SettingsProvider<CoderSettings>(path.join(args["user-data-dir"], "coder.json"))
+   const updater = new UpdateProvider("https://api.github.com/repos/coder/code-server/releases/latest", settings)
+ 

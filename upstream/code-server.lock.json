@@ -1,0 +1,13 @@
+{
+  "repository": "https://github.com/coder/code-server.git",
+  "tag": "v4.150.0",
+  "commit": "1728082c60d40a36e4ded3a6f8e36432f4af3453",
+  "codeOssCommit": "c1c08d4bc39acf595a956a93846b9cd257d466af",
+  "archives": {
+    "linux-amd64": "d3f85e164e984c41c763fe15583a3c12644849fa353f10a04c48e96a5a4ff210",
+    "linux-arm64": "be3c30e6e4269081324c52347035f1cb50a9f2f7ff22ede7fe5a20a9a8894b59",
+    "macos-amd64": "ffd5e99fd5a053b371c9307b1b93de45bfade8bc23d838400c6748af79a5f598",
+    "macos-arm64": "5c2c2183b4d4f4e797d8335c5a3b530c1a0e7115aefaa8c8898240249ea792ac",
+    "windows-amd64": "dc56d4d0d4d6cff4af4e838b6f16401ac75c363328ffc87a374f84505e2fb6c4"
+  }
+}

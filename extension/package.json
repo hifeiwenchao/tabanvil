@@ -1,0 +1,228 @@
+{
+  "name": "tabanvil-workbench",
+  "displayName": "tabanvil 工作台",
+  "description": "工作空间、MySQL 和 Redis",
+  "publisher": "tabanvil",
+  "version": "0.0.0",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onView:tabanvil.workspaces",
+    "onView:tabanvil.databases"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "tabanvil",
+          "title": "Tabanvil",
+          "icon": "media/workspace.svg"
+        }
+      ]
+    },
+    "views": {
+      "tabanvil": [
+        {
+          "id": "tabanvil.workspaces",
+          "name": "工作空间",
+          "icon": "media/workspace.svg"
+        },
+        {
+          "id": "tabanvil.databases",
+          "name": "数据库",
+          "icon": "media/workspace.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "tabanvil.workspaces",
+        "contents": "[登记项目](command:tabanvil.addWorkspace)"
+      },
+      {
+        "view": "tabanvil.databases",
+        "contents": "[新建数据库连接](command:tabanvil.addConnection)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "tabanvil.refreshWorkspaces",
+        "title": "刷新工作空间",
+        "category": "Tabanvil",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "tabanvil.refreshDatabases",
+        "title": "刷新数据库",
+        "category": "Tabanvil",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "tabanvil.addWorkspace",
+        "title": "登记项目",
+        "category": "Tabanvil",
+        "icon": "$(add)"
+      },
+      {
+        "command": "tabanvil.openWorkspace",
+        "title": "打开项目",
+        "category": "Tabanvil"
+      },
+      {
+        "command": "tabanvil.addConnection",
+        "title": "新建数据库连接",
+        "category": "Tabanvil",
+        "icon": "$(add)"
+      },
+      {
+        "command": "tabanvil.editConnection",
+        "title": "编辑连接",
+        "category": "Tabanvil",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "tabanvil.testConnection",
+        "title": "测试连接",
+        "category": "Tabanvil",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "tabanvil.deleteConnection",
+        "title": "删除连接",
+        "category": "Tabanvil",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "tabanvil.filterKeys",
+        "title": "配置 Redis 扫描",
+        "category": "Tabanvil",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "tabanvil.moreKeys",
+        "title": "加载下一页",
+        "category": "Tabanvil"
+      },
+      {
+        "command": "tabanvil.inspectKey",
+        "title": "查看 Redis 值",
+        "category": "Tabanvil"
+      },
+      {
+        "command": "tabanvil.query",
+        "title": "新建 SQL 查询",
+        "category": "Tabanvil",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "tabanvil.run",
+        "title": "执行当前 SQL",
+        "category": "Tabanvil",
+        "icon": "$(play)"
+      },
+      {
+        "command": "tabanvil.logout",
+        "title": "退出登录",
+        "category": "Tabanvil",
+        "icon": "$(sign-out)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "tabanvil.addWorkspace",
+          "when": "view == tabanvil.workspaces",
+          "group": "navigation@0"
+        },
+        {
+          "command": "tabanvil.refreshWorkspaces",
+          "when": "view == tabanvil.workspaces",
+          "group": "navigation@1"
+        },
+        {
+          "command": "tabanvil.addConnection",
+          "when": "view == tabanvil.databases",
+          "group": "navigation@0"
+        },
+        {
+          "command": "tabanvil.refreshDatabases",
+          "when": "view == tabanvil.databases",
+          "group": "navigation@1"
+        },
+        {
+          "command": "tabanvil.logout",
+          "when": "view == tabanvil.workspaces",
+          "group": "account"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "tabanvil.query",
+          "when": "view == tabanvil.databases && (viewItem == mysql || viewItem == schema || viewItem == table)",
+          "group": "inline"
+        },
+        {
+          "command": "tabanvil.filterKeys",
+          "when": "view == tabanvil.databases && viewItem == redis",
+          "group": "inline"
+        },
+        {
+          "command": "tabanvil.testConnection",
+          "when": "view == tabanvil.databases && (viewItem == mysql || viewItem == redis)",
+          "group": "connection@1"
+        },
+        {
+          "command": "tabanvil.editConnection",
+          "when": "view == tabanvil.databases && (viewItem == mysql || viewItem == redis)",
+          "group": "connection@2"
+        },
+        {
+          "command": "tabanvil.deleteConnection",
+          "when": "view == tabanvil.databases && (viewItem == mysql || viewItem == redis)",
+          "group": "connection@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "tabanvil.editConnection",
+          "when": "false"
+        },
+        {
+          "command": "tabanvil.deleteConnection",
+          "when": "false"
+        },
+        {
+          "command": "tabanvil.testConnection",
+          "when": "false"
+        },
+        {
+          "command": "tabanvil.filterKeys",
+          "when": "false"
+        },
+        {
+          "command": "tabanvil.moreKeys",
+          "when": "false"
+        },
+        {
+          "command": "tabanvil.inspectKey",
+          "when": "false"
+        },
+        {
+          "command": "tabanvil.query",
+          "when": "false"
+        }
+      ]
+    }
+  }
+}

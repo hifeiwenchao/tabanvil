@@ -1,0 +1,27 @@
+{
+  "name": "tabanvil",
+  "private": true,
+  "license": "MIT",
+  "description": "Self-hosted development workspace with an integrated database explorer",
+  "engines": {
+    "node": ">=24.5 <25"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p extension/tsconfig.json",
+    "test": "npm run build && node --test tests-node/*.test.cjs",
+    "package": "node scripts/package.mjs",
+    "prepackage": "npm run build"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "mysql2": "^3.15.0",
+    "redis": "^5.10.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.100.0",
+    "esbuild": "^0.27.0",
+    "typescript": "~5.9.3"
+  }
+}
