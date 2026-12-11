@@ -1,6 +1,7 @@
 """Native code-server startup on Windows. Keep Node and its children in one job."""
 from pathlib import Path
 import shutil
+import uuid
 import subprocess
 
 import win32api
@@ -34,7 +35,7 @@ def editor_command(binary):
 class WindowsEditorProcess:
     def __init__(self, binary, args, env):
         command = editor_command(binary) + args
-        self.job = win32job.CreateJobObject(None, None)
+        self.job = win32job.CreateJobObject(None, "tabanvil-" + uuid.uuid4().hex)
         self.handle = None
         try:
             kind = win32job.JobObjectExtendedLimitInformation
